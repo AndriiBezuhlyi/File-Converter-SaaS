@@ -4,6 +4,18 @@ Entries are ordered from newest to oldest. Each entry uses the same structure: c
 
 Historical entries describe the implementation and verification available at the time, including limitations that later work may have resolved. See [the implementation plan](implementation-plan.md) for plan markers. Item 8 is complete following frontend integration and automated/live verification; Item 17 has not started.
 
+## 2026-11-14 - Finalize CI with a mandatory fail-closed sandbox release gate
+
+### Changes
+
+- Preserve normal CI and its required checks unchanged. Document both failed hosted experiments, the unconfirmed proc-mount cause, unchanged experimental profile and retained logs. No further experiment is authorized and no runtime policy is enabled in ordinary CI.
+- Add a manual release-gate script that builds the unchanged worker image from the exact clean reviewed commit, checks ordinary enforcing AppArmor and production Docker boundaries, runs the four unchanged original Linux tests, rejects any nonzero/blocked/missing/skipped/cancelled/todo result, and writes a commit/image/environment-scoped receipt only after successful cleanup. Document environment review, evidence retention and teardown prerequisites; no deployment automation or deployment is introduced.
+
+### Verification and limitations
+
+- Actionlint, offline Bash syntax, embedded prerequisite JavaScript, Prettier and whitespace checks passed; all six existing lint-config tests passed. Synthetic-only checks rejected seven invalid TAP categories and seven unsafe prerequisite settings; these do not constitute runtime sandbox evidence. WSL Bash was unavailable, so syntax/result-parser verification used a networkless disposable local container without loading any policy or running sandbox tests.
+- Read-only hosted verification: main run 43590889174 passed 6/6 jobs. Latest CI-branch run 43594051555 passed seven jobs, failed images(worker), and skipped only the explicitly opt-in live matrix. No required worker check is disabled or reported passed. Exactly two manual experiments exist. The gate is not executed here and no valid production-representative environment or passing release receipt exists. Release remains blocked; no merge, push or deployment occurs in this finalization.
+
 ## 2026-11-14 - Clear only the experiment image entrypoint
 
 ### Changes
