@@ -4,6 +4,22 @@ Entries are ordered from newest to oldest. Each entry uses the same structure: c
 
 Historical entries describe the implementation and verification available at the time, including limitations that later work may have resolved. See [the implementation plan](implementation-plan.md) for plan markers. Item 8 is complete following frontend integration and automated/live verification; Item 17 has not started.
 
+## 2026-11-22 - Prepare a non-commercial portfolio deployment (blocked)
+
+### Changes
+
+- Add `docs/portfolio-deployment.md` with a source-based readiness audit, current official provider limits, cost exposure, resource planning, complete environment inventory, exact conditional service/migration order and pending public smoke tests. Link it from README. Implementation-plan Items 17/18 and the sandbox release policy remain unchanged.
+- Add an inactive Vercel example for the root monorepo: pinned local npm, static web build, same-origin external API rewrite before SPA fallback and no-store/no-referrer headers. Its invalid backend placeholder must be replaced only after provider compatibility and deployment approval.
+- Add a one-off `migrate` target to the existing API Dockerfile, retaining CLI/config/history from the build stage and rejecting an empty DATABASE_URL. Final API runtime, worker Dockerfile, converter isolation, dependencies and tests are unchanged.
+
+### Verification and limitations
+
+- Local Node 24.11.1/npm 11.6.2 used the existing installation; no fresh dependency install or lockfile change. The deployment template and Docker builds select pinned npm 11.21.1. Build, typecheck, Prisma validation, contract drift check and security regression passed. Backend unit tests: 16 suites/114 tests; frontend: 45 files/217 tests; controlled backend integration: 8 suites/17 tests. Initial sandboxed build/security attempts hit Windows spawn EPERM; approved local execution outside the sandbox passed. Vite reports an existing main chunk above 500 kB; no optimization changes were introduced.
+- Development Compose and production Compose with explicitly synthetic environment values validated. The blank production example correctly rejects missing required values; it is not a usable deployment credential file. Vercel JSON/routing invariants, guide local links, changed-file Prettier and whitespace checks passed. ESLint and all six lint-configuration tests passed.
+- Docker CLI is present but its Linux daemon is unavailable; no Docker build, migration-target execution, real database/Redis suite, hosted/browser auth or 20 MB ingress check was performed. No real SMTP/R2 provider was exercised. No meaningful UI behavior was changed, and a static browser preview would not establish these backend/ingress properties.
+- Redis Cloud Free lacks TLS/persistence and is rejected for a public connection. Northflank Sandbox resource/security compatibility is unverified. R2 has metered overage exposure and existing saved-file retention has no global spending cap. The mandatory production-equivalent enforcing sandbox release gate still has no passing receipt; public release remains blocked. A controlled free Linux VM with existing private persistent DB/Redis is a candidate requiring explicit approval and the same gate, not an approved fallback.
+- Sanitized local API-boundary report: `reports/api-audit/api-audit-2026-11-22-185454.md` (intentionally ignored). No extra worktree, cloud resources, deployment, push or plan completion. The maintained preparation is committed separately on the existing branch; manual owner testing and Items 17/18 remain pending.
+
 ## 2026-11-14 - Finalize CI with a mandatory fail-closed sandbox release gate
 
 ### Changes

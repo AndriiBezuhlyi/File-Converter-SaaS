@@ -276,6 +276,8 @@ Production `LiveApp` connects auth/session, profile/settings and key gateways us
 
 ## Docker deployment foundation
 
+For non-commercial free-hosting preparation, provider limitations, the conditional Vercel template and service order, see [Portfolio deployment preparation](docs/portfolio-deployment.md). Public deployment remains blocked by the mandatory sandbox release gate and unresolved provider/cost requirements; preparation does not complete implementation-plan Items 17 or 18.
+
 `infra/compose.yaml` is local infrastructure. `infra/compose.production.yaml` is a standalone production definition, not an overlay that inherits development port bindings.
 
 API, worker, and proxy each have their own multi-stage Dockerfile. The worker image installs LibreOffice Writer/Calc/Impress and fonts; both API and worker images install Bubblewrap and `prlimit` for isolated image validation/processing. Each conversion uses a new mount/PID/network namespace with an empty service environment, read-only runtime/fonts, a read-only input, and a private 128 MiB `/work` tmpfs. The namespace root, `/dev` and `/proc` are read-only. Macros and document link updates are disabled; external network and other attempts' files are unavailable.

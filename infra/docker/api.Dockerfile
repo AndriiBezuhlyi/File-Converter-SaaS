@@ -11,6 +11,13 @@ COPY tsconfig.base.json ./
 COPY apps/backend ./apps/backend
 RUN node /opt/flux-npm/node_modules/npm/bin/npm-cli.js run build:api --workspace=@converter/backend
 
+FROM build AS migrate
+ENV NODE_ENV=production
+WORKDIR /app/apps/backend
+USER node
+# Run once with only the target database credential, before API/worker rollout.
+CMD ["sh", "-ec", "test -n \"$DATABASE_URL\"; exec node /opt/flux-npm/node_modules/npm/bin/npm-cli.js run db:migrate:deploy --workspace=@converter/backend"]
+
 FROM node:24-bookworm-slim AS runtime
 ENV NODE_ENV=production
 RUN apt-get update \
