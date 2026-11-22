@@ -4,6 +4,20 @@ Entries are ordered from newest to oldest. Each entry uses the same structure: c
 
 Historical entries describe the implementation and verification available at the time, including limitations that later work may have resolved. See [the implementation plan](implementation-plan.md) for plan markers. Item 8 is complete following frontend integration and automated/live verification; Item 17 has not started.
 
+## 2026-11-22 - Refine sandbox approval and free-storage feasibility
+
+### Changes
+
+- Extend the existing deployment guide with a focused review of sandbox arguments, seccomp/AppArmor boundaries, archived test-profile production gaps and the gate's hard-coded default-profile requirement. Record preparation-only proposals for review; no security policy or runtime change was applied.
+- Compare existing MinIO, Garage, R2 and OCI storage against current official sources. Identify readiness HEAD requests in addition to cleanup listings, native resource/disk/backup gaps and the exact next approval sequence. Keep Items 17/18 pending and existing plans untouched.
+
+### Verification and limitations
+
+- Read-only Docker inspection confirms Linux x86_64 with seccomp/cgroupns and no AppArmor. No suitable native ARM64 enforcing host is available; no release gate, Linux engine/crash suite, cloud action or deployment was run in this review. Earlier Desktop/QEMU passes remain historical evidence only.
+- Source-derived nominal 30-day idle S3 traffic is approximately 86,400 LISTs plus 777,600 readiness HEADs with current worker/API intervals. This is an estimate rather than measured/billed provider usage. Slower orphan scans alone cannot fit OCI's 50,000-request allowance.
+- Context7 Docker documentation and official provider/storage sources were consulted. MinIO upstream reports no maintenance; Garage documents ARM support and the required S3 operations, with AGPLv3 in its official source mirror. Exact ARM storage image/native compatibility, recovery and full-disk behavior remain unverified. The primary Garage Forgejo source was blocked by the web fetcher; its official mirror was accessible.
+- Documentation formatting, relative links and whitespace checks passed. No application source, tests, dependencies, secrets, security profiles, infrastructure configuration, worktrees or task artifacts were added or changed. No application/browser checks were needed for this documentation-only change. Release status remains BLOCKED pending approved policy preparation, native qualification and hosting/storage decisions.
+
 ## 2026-11-22 - Verify local Docker readiness and diagnose release blockers
 
 ### Changes
