@@ -198,6 +198,8 @@ Task artifacts and logs are retained under `.cache/tasks/deployment-blockers/`; 
 
 ## Focused blocker review: policy and storage decisions
 
+S1 preparation was subsequently approved and implemented as review-only files: `infra/security/flux-api.apparmor`, `infra/security/flux-worker.apparmor`, `infra/compose.apparmor-review.yaml` and the updated release gate. See the [current gate procedure and proc investigation](../infra/ci-sandbox-review/README.md#s1-policy-review-and-unresolved-proc-mount). Earlier statements below that S1 is not yet implemented describe the original proposal. Profile loading/activation, native execution, H1/C1, cloud resources and public deployment remain unapproved. Base production Compose, converter behavior, seccomp and existing tests are unchanged.
+
 Reviewed on 2026-11-22 from clean `bfe0eba` on `ci/complete-actions-pipeline`. This section is a proposal for approval, not an applied security policy or storage migration. The release gate remains **BLOCKED**. A fresh read-only Docker inspection reports `linux x86_64` and only seccomp/cgroupns security options, without AppArmor. No native ARM64 host is available in this session. Earlier Desktop/QEMU results above remain historical evidence; they were not rerun here. Items 17 and 18 remain pending.
 
 ### Sandbox findings and proposed approval boundary

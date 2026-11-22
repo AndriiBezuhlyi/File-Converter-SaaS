@@ -4,6 +4,21 @@ Entries are ordered from newest to oldest. Each entry uses the same structure: c
 
 Historical entries describe the implementation and verification available at the time, including limitations that later work may have resolved. See [the implementation plan](implementation-plan.md) for plan markers. Item 8 is complete following frontend integration and automated/live verification; Item 17 has not started.
 
+## 2026-11-22 - Prepare S1 AppArmor candidates and native qualification gate
+
+### Changes
+
+- Implement standalone enforcing API/worker AppArmor review candidates and an opt-in Compose overlay. Preserve zero outer capabilities, NoNewPrivs, seccomp, read-only roots, namespace isolation and resource limits. Include real staging/runtime paths, the official Node ENTRYPOINT and required orchestration sockets; API has no LibreOffice execution permission. Do not activate profiles in base production Compose.
+- Bind native ARM64 qualification to separately approved source hashes, exact loaded compiled-policy bytes and both immutable application images. Retain unchanged four-test TAP requirements and add API image validation plus namespace/peer/network/mount/seccomp probes. Collect outer proc metadata and candidate-specific LSM records when available, preserve Docker masks/read-only paths and stop on any unsupported policy or failed probe.
+- Investigate archived proc EPERM against retained logs and upstream Bubblewrap/Linux source. The default-profile mount conflict is established; the custom-profile failure is not attributed conclusively. Linux proc visibility/locked-mask restrictions are a concrete independent hypothesis. No speculative mount broadening, outer proc bind, sysctl change or host-profile replacement was introduced. Record the review/approval boundary in existing deployment documentation; Items 17/18 remain pending.
+
+### Verification and limitations
+
+- AppArmor 4.0.1 offline compilation passed for both profiles using an explicit ABI 4.0 feature model, with unenforced/downgraded/ABI warnings treated as errors. Compilation without that model correctly rejects network rules on this non-AppArmor Desktop environment. Neither compilation loads policy; native gate deliberately uses actual host features and remains BLOCKED until separately approved native qualification.
+- Bash syntax, JavaScript syntax/ESLint, changed-file formatting, resolved Compose validation/assertions, relative file links and diff whitespace checks passed. Three new Linux policy/approval guardrail tests passed with zero skips; the existing body-parser security test passed after retry outside the tool sandbox, which had rejected process spawning with EPERM. Initial candidate syntax/Compose merge and new-test fixture failures were fixed before final checks; existing tests/expectations were not modified.
+- All four unchanged original engine/crash tests passed on the retained AMD64 worker image in Docker Desktop in 67.6 seconds: JPG/PNG/DOCX processing, credential/filesystem/network/resource boundaries, deadline process-tree termination and crash/scratch cleanup. No AppArmor profile was selected for that diagnostic run. This is neither native ARM64 evidence nor a release receipt, and does not prove the new candidates work under an enforcing LSM. No production images needed rebuilding because application/Dockerfile sources were unchanged.
+- No profile load/activation, host security setting change, cloud resource, hosted dispatch, push, deployment or native gate run occurred. Retained task artifacts, synthetic Compose environment, offline compiled policies and exact review diff are in `.cache/tasks/s1-apparmor/`; the sanitized conversion report is under ignored `reports/conversion-tests/`. Disposable containers were removed automatically; existing images/worktrees were preserved and no worktree was added. Next priority is separately approved native ARM64 qualification; H1/C1 storage proposals remain outside this change.
+
 ## 2026-11-22 - Refine sandbox approval and free-storage feasibility
 
 ### Changes
