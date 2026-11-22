@@ -4,6 +4,22 @@ Entries are ordered from newest to oldest. Each entry uses the same structure: c
 
 Historical entries describe the implementation and verification available at the time, including limitations that later work may have resolved. See [the implementation plan](implementation-plan.md) for plan markers. Item 8 is complete following frontend integration and automated/live verification; Item 17 has not started.
 
+## 2026-11-22 - Verify local Docker readiness and diagnose release blockers
+
+### Changes
+
+- Improve mandatory gate precondition errors to identify unsupported Linux/cgroup/AppArmor and invalid checkout state explicitly. The production security flags, original tests, exact TAP counts and receipt rules remain unchanged; no policy was loaded or weakened.
+- Extend the portfolio deployment guide with real Docker evidence, actual post-smoke resource snapshots, the default AppArmor mount conflict, the stale HTTP fixture failure, Oracle free-tenancy/cost constraints and the required approval/native qualification order. Plans and Items 17/18 remain unchanged.
+
+### Verification and limitations
+
+- Started existing local Docker Desktop (Engine 29.9.2, AMD64); it has seccomp/cgroup namespaces but no AppArmor. Built API, worker and migration images locally. All four unchanged Linux engine/crash tests passed with zero skips/cancellations/todos in 77.5 s. This does not qualify the mandatory native enforcing-LSM gate.
+- ARM64 API/worker Docker builds passed under QEMU, including pinned npm and generated Prisma/TypeScript builds. Bounded networkless component smoke passed Sharp JPG/PNG, Argon2 and bwrap/prlimit in both, plus LibreOffice version and Writer/Calc/Impress availability in worker. Non-fatal read-only-HOME dconf warning in the version probe and build-time Prisma OpenSSL-detection warnings are retained in logs; ARM migration/native conversion execution was not verified. PostgreSQL/Redis/proxy public manifests include ARM64; production seccomp maps AARCH64. Native A1 CPU/memory/LSM behavior remains unverified.
+- Real PostgreSQL 18/Redis 8/BullMQ infrastructure suite passed (1 test); all seven committed migrations applied to a dedicated disposable database. Migration image rejects missing DATABASE_URL with exit 1 and succeeds against the disposable database. A premature image invocation before export completed was rejected as missing; only the subsequent inspected-image runs establish those migration results.
+- Task-only smoke on the existing CI Compose with image-tag overrides passed API/worker readiness, account JPG-to-PNG, PNG-to-JPG and DOCX-to-PDF processing, saved private downloads and unauthenticated denial using real PostgreSQL/Redis/MinIO/Mailpit. Post-smoke snapshots: API 187.7 MiB, worker 149.6 MiB, PostgreSQL 81.5 MiB, Redis 7.5 MiB; not peak memory or ARM sizing guarantees. The random Compose project and two separately created task-owned dependency containers were removed, with their disposable volumes. Existing stopped containers, volumes and images were preserved.
+- The older processing-http harness failed worker readiness because its minimal S3 fixture lacks ListObjectsV2 required by current cleanup. Real MinIO passed without product changes; existing tests and fixtures were not modified. The exact cause of the archived custom-AppArmor proc failure remains unconfirmed. Upstream docker-default's deny-mount conflict with Bubblewrap is separately established from source and historical default-profile failures.
+- Bash syntax, documentation formatting and whitespace checks passed. Task scripts/logs remain in `.cache/tasks/deployment-blockers/`; sanitized conversion report remains Git-ignored under `reports/conversion-tests/`. Task images/build cache are retained. No worktree, cloud resource, deployment, push or release receipt was created. AppArmor policy review and a separately approved native ARM qualification host remain required before release.
+
 ## 2026-11-22 - Prepare a non-commercial portfolio deployment (blocked)
 
 ### Changes

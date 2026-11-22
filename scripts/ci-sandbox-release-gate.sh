@@ -2,19 +2,25 @@
 # Mandatory manual release verification; never loads or modifies host policies.
 set -euo pipefail
 
+blocked() {
+  printf 'BLOCKED: %s\n' "$1" >&2
+  exit 1
+}
+
 cd "$(dirname "$0")/.."
-test "$(uname -s)" = Linux
+test "$(uname -s)" = Linux || blocked 'A qualified native Linux release host is required.'
 : "${RELEASE_SHA:?Set the full reviewed release commit SHA}"
 : "${RELEASE_ENVIRONMENT_ID:?Set the approved disposable environment review identifier}"
-[[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
-[[ "$RELEASE_ENVIRONMENT_ID" =~ ^[A-Za-z0-9._-]{1,100}$ ]]
-test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+[[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]] || blocked 'RELEASE_SHA must be a full reviewed commit SHA.'
+[[ "$RELEASE_ENVIRONMENT_ID" =~ ^[A-Za-z0-9._-]{1,100}$ ]] || blocked 'Invalid environment review identifier.'
+test "$(git rev-parse HEAD)" = "$RELEASE_SHA" || blocked 'Checkout does not match the reviewed release commit.'
 checkout_status=$(git status --porcelain)
-test -z "$checkout_status"
-test ! -e .env
-test "$(stat -fc %T /sys/fs/cgroup)" = cgroup2fs
-test "$(cat /sys/module/apparmor/parameters/enabled)" = Y
-docker info --format '{{json .SecurityOptions}}' | grep -q 'name=apparmor'
+test -z "$checkout_status" || blocked 'A clean release checkout is required.'
+test ! -e .env || blocked 'The synthetic release checkout must not contain .env.'
+test "$(stat -fc %T /sys/fs/cgroup)" = cgroup2fs || blocked 'cgroup v2 is required.'
+test -r /sys/module/apparmor/parameters/enabled || blocked 'AppArmor is unavailable; Docker Desktop checks cannot satisfy this gate.'
+test "$(cat /sys/module/apparmor/parameters/enabled)" = Y || blocked 'AppArmor must be enabled on the qualified host.'
+docker info --format '{{json .SecurityOptions}}' | grep -q 'name=apparmor' || blocked 'Docker must enforce AppArmor; no unconfined fallback is permitted.'
 
 mkdir -p .cache/tasks/ci-sandbox-release
 evidence=$(mktemp -d "$PWD/.cache/tasks/ci-sandbox-release/${RELEASE_SHA:0:12}-XXXXXXXX")
