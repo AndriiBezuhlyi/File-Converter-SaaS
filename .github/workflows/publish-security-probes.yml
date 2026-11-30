@@ -1,0 +1,96 @@
+name: Publish private security probes
+on:
+  workflow_dispatch:
+    inputs:
+      workflow_sha:
+        description: Full reviewed workflow commit SHA (must equal dispatched SHA)
+        required: true
+        type: string
+      approve_publication:
+        description: Separate approval obtained for publishing only the two private probes
+        required: true
+        default: false
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: publish-private-security-probes
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: ghcr-probe-publication
+    permissions:
+      contents: read
+      packages: write
+    env:
+      SOURCE_SHA: 359e54497d60fea721e4376ca3abd6454e3038d9
+    steps:
+      - name: Require reviewed owner dispatch on the probe branch
+        env:
+          REVIEWED_WORKFLOW: ${{ inputs.workflow_sha }}
+          APPROVED: ${{ inputs.approve_publication }}
+          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = AndriiBezuhlyi/File-Converter-SaaS
+          test "$GITHUB_REF" = refs/heads/security/northflank-probe
+          test "$GITHUB_ACTOR" = AndriiBezuhlyi
+          test "$GITHUB_TRIGGERING_ACTOR" = AndriiBezuhlyi
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$REPOSITORY_PRIVATE" = false
+          test "$APPROVED" = true
+          test "$REVIEWED_WORKFLOW" = "$GITHUB_SHA"
+          PROBE_WORK="$RUNNER_TEMP/ghcr-probes"
+          mkdir -p "$PROBE_WORK/evidence"
+          printf 'PROBE_WORK=%s\n' "$PROBE_WORK" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify private visibility and unused commit tags before building
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: node scripts/ghcr-probes/registry.mjs preflight
+      - uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5
+        with:
+          daemon-config: '{"features":{"containerd-snapshotter":true}}'
+      - name: Build exact archived source without credentials
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse "$SOURCE_SHA")" = "$SOURCE_SHA"
+          git archive "$SOURCE_SHA" > "$PROBE_WORK/source.tar"
+          sha256sum "$PROBE_WORK/source.tar" > "$PROBE_WORK/evidence/source-archive.sha256"
+          mkdir "$PROBE_WORK/source"
+          tar -xf "$PROBE_WORK/source.tar" -C "$PROBE_WORK/source"
+          cd "$PROBE_WORK/source"
+          for role in api worker; do
+            docker build --platform linux/amd64 --target runtime -f "infra/docker/$role.Dockerfile" -t "flux-probe-$role-runtime:reviewed" .
+            docker buildx build --load --platform linux/amd64 --provenance=mode=max \
+              --metadata-file "$PROBE_WORK/evidence/$role-build.json" \
+              --label "org.opencontainers.image.revision=$SOURCE_SHA" \
+              --label org.opencontainers.image.source=https://github.com/AndriiBezuhlyi/File-Converter-SaaS \
+              --build-arg "RUNTIME_IMAGE=flux-probe-$role-runtime:reviewed" \
+              -f infra/northflank-probe/Dockerfile \
+              -t "ghcr.io/andriibezuhlyi/flux-security-probe-$role:$SOURCE_SHA" .
+          done
+      - name: Inspect configurations, all saved layers and provenance before publication
+        run: node scripts/ghcr-probes/audit.mjs
+      - name: Publish only audited private images and verify registry manifests
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: node scripts/ghcr-probes/registry.mjs publish
+      - name: Retain sanitized evidence only
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: security-probe-publication-${{ github.run_id }}
+          path: ${{ runner.temp }}/ghcr-probes/evidence/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Remove task archives and credential-helper configuration
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/ghcr-probes"

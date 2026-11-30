@@ -164,3 +164,102 @@ Production sandbox profiles and release-gate files have no task changes.
 Test containers used `--rm`; local runtime/probe images and Docker build cache
 are retained. No worktrees were created. Branch: `security/northflank-probe`;
 no merge into `demo/limited-portfolio`, registry push or cloud resources.
+
+## Manual GHCR publication workflow (prepared, not executed)
+
+`.github/workflows/publish-security-probes.yml` replaces the local PAT/login
+approach. It has only `workflow_dispatch`, no push/PR/schedule trigger. Source is
+fixed to `359e54497d60fea721e4376ca3abd6454e3038d9`; the separate `workflow_sha`
+input must equal the reviewed dispatched workflow commit. Both images are built
+from an archive of that source using unchanged production/probe Dockerfiles,
+with Linux amd64, source/revision labels and maximum BuildKit provenance.
+Only the two final probe images can be published; runtime base images stay local.
+The workflow never runs conversions, changes AppArmor, invokes the release gate
+or deploys. Items 17–18 remain pending.
+
+Publication uses the built-in `GITHUB_TOKEN`, with only `contents: read` and
+`packages: write`. Checkout credentials are not persisted. No PAT, repository
+secret, `docker login` or credential store is needed. A task-local helper passes
+the ephemeral token to Docker over its credential-helper pipe. Its config and
+executable contain no token; token-bearing output goes to Docker's private pipe,
+not the workflow log. Only the preflight/publication steps receive the token in
+their environment, after the source context has been archived separately.
+
+Before either push, package REST lookups must return HTTP 200 and visibility
+`private` for BOTH packages. Missing package, inaccessible package (403/404),
+public visibility or ambiguous registry responses stop without pushing. Existing
+commit tags also stop; they are never intentionally overwritten. Visibility/tag
+checks repeat at publication, and visibility/digest checks repeat after each
+push. GHCR tags are not registry-enforced immutable: the workflow refuses reuse
+and serializes its runs, but cannot prevent another administrator racing it.
+Use the recorded digest references, not mutable tags, for Northflank.
+
+The image audit checks Linux/amd64, user, entrypoint, working directory, no app
+CMD, allowed environment names, revision/source labels, local build digest,
+history, every exported layer (including deleted files), exact probe/seccomp
+hashes against archived source, and subject-bound BuildKit SLSA statements.
+Known public AWS documentation examples and five previously fingerprinted GnuTLS
+self-test keys are allowed only at their specific dependency paths; npm's builtin
+`.npmrc` may contain comments only. Unrecognized credential markers or sensitive
+paths block publication without printing their contents. This is a bounded
+credential-pattern/source-integrity check, not a proof that every possible
+secret encoding is detectable. Provenance is BuildKit evidence, not a signed
+GitHub artifact attestation or the sandbox release receipt.
+
+### Required GitHub configuration and approval boundaries
+
+1. Review the workflow/scripts commit, then obtain explicit approval before
+   pushing that commit and before dispatch. No workflow has been pushed/run by
+   this preparation. Existing CI can still run on an approved branch push, but
+   this publication workflow cannot publish automatically.
+2. The repository must remain public for the workflow's free-hosted-runner guard;
+   packages must remain PRIVATE. Confirm account entitlement without enabling a
+   paid plan. The runner is Ubuntu 24.04 with a 40-minute job limit. The official
+   pinned setup-docker action enables the containerd image store only on this
+   disposable runner so loaded attestations survive inspection and push.
+3. Configure the `ghcr-probe-publication` environment with a required reviewer,
+   restrict it to `security/northflank-probe`, and provide no environment secrets.
+   Restrict package write/admin access to the intended owner and repository.
+   Grant this repository Actions **write** access to each existing private
+   `flux-security-probe-api` and `flux-security-probe-worker` package. Package
+   linking alone is not always sufficient. No Northflank pull credential is
+   created or exposed by the workflow.
+4. **Bootstrap blocker:** if either package does not exist or cannot be inspected
+   using `GITHUB_TOKEN`, this workflow intentionally stops. Do not assume default
+   visibility from repository visibility, grant broad PAT scopes or bypass the
+   check. Obtain separate approval for a concrete private-package bootstrap/access
+   procedure; the current workflow has no bootstrap override.
+5. **Dispatch registration blocker:** GitHub requires a dispatchable workflow to
+   exist on the default branch. If this new workflow is not registered there,
+   pushing only the probe branch may not make it dispatchable. Do not merge or
+   modify `main` as a workaround: request separate approval for the minimal
+   registration change first. There is no `workflow_run` or push-trigger bypass.
+6. Once prerequisites and approvals exist, select this workflow in Actions,
+   choose `security/northflank-probe`, supply its full reviewed workflow SHA and
+   set `approve_publication=true`. CLI equivalent, **not executed here**:
+
+   ```bash
+   gh workflow run publish-security-probes.yml \
+     --repo AndriiBezuhlyi/File-Converter-SaaS \
+     --ref security/northflank-probe \
+     -f workflow_sha=<full-reviewed-workflow-commit> \
+     -f approve_publication=true
+   ```
+
+   Only the owner may dispatch; reruns are rejected. The workflow re-checks
+   source/workflow commits and performs no registry writes until both image
+   audits pass. Do not put credentials in any input.
+
+7. Download the sanitized seven-day evidence artifact and read the job summary.
+   `audit.json` and the two build metadata files record local digests/provenance;
+   `published.json` records actual GHCR `Docker-Content-Digest` references and
+   verified private visibility. No image archives or token/config files are
+   uploaded as artifacts. If the second push fails, the first private image may
+   already exist: retain partial evidence and request a reviewed recovery action;
+   do not delete, overwrite or retry automatically.
+
+Local validation command: `node --test --test-isolation=none
+scripts/ghcr-probes/publication.test.mjs`. Also run targeted ESLint, Prettier and
+actionlint. No network authentication/publication is performed by these tests.
+Actual GitHub environment gates, token permissions, package REST access and the
+remote digests can only be verified during a separately approved Actions run.
