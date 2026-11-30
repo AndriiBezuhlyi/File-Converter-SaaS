@@ -1,0 +1,29 @@
+# Registration only. The reviewed implementation runs from security/northflank-probe.
+name: Publish private security probes
+on:
+  workflow_dispatch:
+    inputs:
+      workflow_sha:
+        description: Full reviewed workflow commit SHA (must equal dispatched SHA)
+        required: true
+        type: string
+      approve_publication:
+        description: Separate approval obtained for publishing only the two private probes
+        required: true
+        default: false
+        type: boolean
+      approve_first_publication:
+        description: Separately approve first creation of only the two personal GHCR packages using GitHub's private default
+        required: true
+        default: false
+        type: boolean
+permissions: {}
+jobs:
+  registration-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - name: Refuse publication from the registration stub
+        run: |
+          echo '::error::Registration only. Select security/northflank-probe and its separately approved workflow SHA. No publication is implemented on main.'
+          exit 1
