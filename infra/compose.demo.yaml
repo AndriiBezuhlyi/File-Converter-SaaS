@@ -1,0 +1,20 @@
+# Explicit opt-in overlay for the existing production topology, not a Northflank manifest.
+# Does not grant approval to activate review-only AppArmor policies or deploy.
+# docker compose --env-file .env.production -f infra/compose.production.yaml -f infra/compose.demo.yaml config --quiet
+services:
+  api:
+    environment:
+      FLUX_DEMO_MODE: 'true'
+      DATABASE_POOL_MAX: '2'
+      HEALTH_CHECK_INTERVAL_MS: '60000'
+    cpus: '0.2'
+    mem_limit: 512m
+    memswap_limit: 512m
+  worker:
+    environment:
+      FLUX_DEMO_MODE: 'true'
+      DATABASE_POOL_MAX: '2'
+      HEALTH_CHECK_INTERVAL_MS: '60000'
+    cpus: '0.2'
+    mem_limit: 512m
+    memswap_limit: 512m

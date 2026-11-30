@@ -16,6 +16,7 @@ import { QueueService, CONVERSION_QUEUE } from '../../infrastructure/queue/queue
 import { InfrastructureService } from '../../infrastructure/infrastructure.service.js';
 import { bounded } from '../../infrastructure/dependency.js';
 import { ConversionProcessingService } from './conversion-processing.service.js';
+import { DEMO_MODE } from './conversion-policy.js';
 
 @Injectable()
 export class ConversionWorker implements OnApplicationBootstrap, BeforeApplicationShutdown {
@@ -91,9 +92,12 @@ export class ConversionWorker implements OnApplicationBootstrap, BeforeApplicati
       Logger.warn('Conversion reconciliation unavailable.', 'ConversionWorker');
     } finally {
       if (!this.stopping)
-        this.timer = setTimeout(() => {
-          void this.tick();
-        }, 2_000);
+        this.timer = setTimeout(
+          () => {
+            void this.tick();
+          },
+          DEMO_MODE ? 10_000 : 2_000,
+        );
     }
   }
   private async dispatch() {

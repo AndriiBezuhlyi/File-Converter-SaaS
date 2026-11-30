@@ -1041,3 +1041,10 @@ Changed files (31):
 - Begin product implementation only with the next authorized task; current shells are not a working converter or authentication system.
 - Fix Context7 credentials and provide Docker separately when needed; neither is required for reading these rules/skills.
 - No new plugins, tools, user credentials, or model/permission configuration were installed or changed. Existing development dependency audit notes remain in README.
+
+### 2026-11-30 — Isolated limited portfolio demo
+
+- Added explicit process/build demo flags, 2 MB / 4 MP JPG↔PNG admission and worker checks, one concurrent upload, reduced demo polling, and an inactive 0.2 CPU / 512 MiB Compose overlay. Full-mode defaults and security profiles/gate remain intact.
+- Verified 116 backend unit tests, 3 frontend selection tests, backend/web typecheck, backend build and demo web build. Targeted ESLint passed. Real Docker engine tests: 4/4; HTTP success in both directions, invalid/disabled/oversized rejection, accepted truncated-JPEG failure and subsequent guest recovery, protected downloads. Browser conversion and download passed.
+- Observed first HTTP-smoke cgroup peaks: API 177.6 MiB, worker 217.7 MiB; high-entropy engine suite 135.2 MiB. Local Docker Desktop has no enforcing AppArmor: release qualification and public deployment remain blocked. No cloud resources, pushes, profile activation or Items 17–18 were performed.
+- Deployment settings, evidence limits and free-provider candidates: [limited demo](limited-demo.md). Cloud providers, zero-billing enforcement, proxy trust and the unchanged native release gate require resolution before deployment.

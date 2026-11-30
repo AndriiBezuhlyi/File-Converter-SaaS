@@ -2,6 +2,7 @@
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { CONVERSION_DIRECTIONS, MAX_IMAGE_PIXELS, type SourceFormat } from './conversion-policy.js';
+import { DEMO_MODE, supportsDemoDirection } from './conversion-policy.js';
 import { AnimatedImageError, validateImageInput } from './image-input.js';
 import {
   csvSpreadsheet,
@@ -102,6 +103,8 @@ class LibreOfficeDocumentConverter implements Converter {
 
 async function main() {
   const [source, target] = process.argv.slice(2);
+  if (DEMO_MODE && !supportsDemoDirection(source ?? '', target ?? ''))
+    throw new Error('Unsupported demo direction.');
   if (process.argv[4] === '--validate-only') {
     try {
       await validateImageInput('/input', source!);

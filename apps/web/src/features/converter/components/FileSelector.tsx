@@ -4,6 +4,7 @@ import { Button } from '../../../shared/ui/Button';
 import { Surface } from '../../../shared/ui/Surface';
 import {
   FILE_ACCEPT,
+  DEMO_MODE,
   formatFileSize,
   getTargetFormats,
   validateFileSelection,
@@ -193,8 +194,14 @@ export function FileSelector({
           </>
         )}
         <p className={styles.hint} id={hintId}>
-          JPG, PNG, WebP, AVIF, GIF, SVG, DOCX, ODT, XLSX, PPTX, CSV або TXT{' '}
-          <span className={styles.limit}>· до 20 МБ</span>
+          {DEMO_MODE
+            ? 'Портфоліо-демо: JPG ↔ PNG'
+            : 'JPG, PNG, WebP, AVIF, GIF, SVG, DOCX, ODT, XLSX, PPTX, CSV або TXT'}{' '}
+          <span className={styles.limit}>
+            {DEMO_MODE
+              ? '· до 2 МБ · 4 млн пікселів · по одному файлу. Документи вимкнено.'
+              : '· до 20 МБ'}
+          </span>
         </p>
         <Button
           ref={picker}

@@ -7,8 +7,9 @@ import {
 import type { Request } from 'express';
 import { finalize } from 'rxjs';
 import { AuthError } from '../auth/auth-error.js';
+import { DEMO_MODE } from './conversion-policy.js';
 
-export const MAX_CONCURRENT_UPLOADS = 4;
+export const MAX_CONCURRENT_UPLOADS = DEMO_MODE ? 1 : 4;
 export const UPLOAD_DEADLINE_MS = 60_000;
 
 @Injectable()

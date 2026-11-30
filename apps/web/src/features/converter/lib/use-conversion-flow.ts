@@ -9,6 +9,7 @@ import {
   type UploadProgress,
 } from './conversion-gateway';
 import type { FileSelection } from './file-selection';
+import { DEMO_MODE } from './file-selection';
 import { useConverterDraft } from './converter-draft-context';
 import { useAuth } from '../../auth/lib/auth-context';
 
@@ -79,7 +80,7 @@ export function useConversionFlow(
         query.state.error.kind !== 'network'
       )
         return false;
-      return query.state.error ? 30_000 : 1_500;
+      return query.state.error ? 30_000 : DEMO_MODE ? 3_000 : 1_500;
     },
     refetchOnWindowFocus: (query) => !isTerminal(query.state.data),
     refetchOnReconnect: (query) => !isTerminal(query.state.data),

@@ -23,6 +23,7 @@ import { ConversionBoundaryGuard, type ConversionRequest } from './conversion-bo
 import { ConversionsService } from './conversions.service.js';
 import {
   CONVERSION_DIRECTIONS,
+  DEMO_MODE,
   MAX_ARCHIVE_BYTES,
   MAX_ARCHIVE_ENTRIES,
   MAX_IMAGE_PIXELS,
@@ -114,8 +115,8 @@ export class ConversionCapabilitiesController {
       maxImagePixels: MAX_IMAGE_PIXELS,
       maxArchiveBytes: MAX_ARCHIVE_BYTES,
       maxArchiveEntries: MAX_ARCHIVE_ENTRIES,
-      pollIntervalMs: 1_500,
-      directions: CONVERSION_DIRECTIONS,
+      pollIntervalMs: DEMO_MODE ? 3_000 : 1_500,
+      directions: DEMO_MODE ? { jpg: ['png'], png: ['jpg'] } : CONVERSION_DIRECTIONS,
     };
   }
 }

@@ -7,6 +7,8 @@ import { readDocumentArchive } from './docx-validation.js';
 import { isDocumentSource, validateDocument } from './document-input.js';
 import {
   CONVERSION_DIRECTIONS,
+  DEMO_MODE,
+  supportsDemoDirection,
   MAX_IMAGE_PIXELS,
   MAX_UPLOAD_BYTES,
   type SourceFormat,
@@ -37,6 +39,20 @@ export async function validateUpload(file: StagedUpload | undefined, body: unkno
   const bytes = await readFile(file.path);
   if (bytes.length !== file.size || bytes.length > MAX_UPLOAD_BYTES)
     throw new AuthError(413, 'FILE_TOO_LARGE', 'The uploaded file exceeds the allowed size.');
+  // Reject disabled inputs before archive parsing or invoking any decoder.
+  if (
+    DEMO_MODE &&
+    !(
+      (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 && body.targetFormat === 'png') ||
+      (bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) &&
+        body.targetFormat === 'jpg')
+    )
+  )
+    throw new AuthError(
+      422,
+      'UNSUPPORTED_CONVERSION',
+      'The demo supports only JPG to PNG and PNG to JPG.',
+    );
   let format: SourceFormat;
   if (bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) format = 'png';
   else if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) format = 'jpg';
@@ -116,7 +132,10 @@ export async function validateUpload(file: StagedUpload | undefined, body: unkno
     );
   }
   const target = body.targetFormat as TargetFormat;
-  if (!(CONVERSION_DIRECTIONS[format] as readonly string[]).includes(target))
+  if (
+    !(CONVERSION_DIRECTIONS[format] as readonly string[]).includes(target) ||
+    (DEMO_MODE && !supportsDemoDirection(format, target))
+  )
     throw new AuthError(
       422,
       'UNSUPPORTED_CONVERSION',

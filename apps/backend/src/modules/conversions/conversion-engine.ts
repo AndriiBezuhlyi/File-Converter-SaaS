@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import type { SourceFormat, TargetFormat } from './conversion-policy.js';
+import { DEMO_MODE, supportsDemoDirection } from './conversion-policy.js';
 import { isDocumentSource } from './document-input.js';
 
 export class EngineFailure extends Error {}
@@ -25,6 +26,9 @@ export function sandboxArguments(input: string, source: SourceFormat, target: Ta
     '--cap-drop',
     'ALL',
     '--clearenv',
+    '--setenv',
+    'FLUX_DEMO_MODE',
+    String(DEMO_MODE),
     '--setenv',
     'PATH',
     '/usr/bin:/bin',
@@ -110,6 +114,8 @@ export class ConversionEngine {
     for (const kill of this.active) kill();
   }
   async convert(input: string, source: SourceFormat, target: TargetFormat): Promise<Buffer> {
+    if (DEMO_MODE && !supportsDemoDirection(source, target))
+      throw new EngineFailure('Unsupported demo direction.');
     return this.run(sandboxArguments(input, source, target));
   }
   async validateImage(input: string, source: SourceFormat): Promise<void> {
