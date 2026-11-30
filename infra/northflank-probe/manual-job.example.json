@@ -1,0 +1,14 @@
+{
+  "name": "flux-security-probe-worker",
+  "billing": { "deploymentPlan": "nf-compute-20" },
+  "deployment": {
+    "external": {
+      "imagePath": "registry.example.invalid/flux-security-probe-worker@sha256:REPLACE_WITH_REVIEWED_DIGEST"
+    },
+    "docker": { "configType": "default" }
+  },
+  "runtimeEnvironment": { "SANDBOX_ROLE": "worker", "FLUX_DEMO_MODE": "true" },
+  "backoffLimit": 0,
+  "activeDeadlineSeconds": 60,
+  "runOnSourceChange": "never"
+}

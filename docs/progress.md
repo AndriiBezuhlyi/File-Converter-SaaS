@@ -1048,3 +1048,9 @@ Changed files (31):
 - Verified 116 backend unit tests, 3 frontend selection tests, backend/web typecheck, backend build and demo web build. Targeted ESLint passed. Real Docker engine tests: 4/4; HTTP success in both directions, invalid/disabled/oversized rejection, accepted truncated-JPEG failure and subsequent guest recovery, protected downloads. Browser conversion and download passed.
 - Observed first HTTP-smoke cgroup peaks: API 177.6 MiB, worker 217.7 MiB; high-entropy engine suite 135.2 MiB. Local Docker Desktop has no enforcing AppArmor: release qualification and public deployment remain blocked. No cloud resources, pushes, profile activation or Items 17–18 were performed.
 - Deployment settings, evidence limits and free-provider candidates: [limited demo](limited-demo.md). Cloud providers, zero-billing enforcement, proxy trust and the unchanged native release gate require resolution before deployment.
+
+### 2026-11-30 — Private Northflank security compatibility probe
+
+- Added role-specific diagnostic image derivation, a finite synthetic probe using the existing sandbox arguments, an inactive private manual-job template, and operator instructions in `infra/northflank-probe/README.md`.
+- Fresh local API/worker runtime and probe builds completed. Five focused Docker/config regression checks passed: both roles report observable isolation PASS but overall BLOCKED; writable root and local default-seccomp negative cases report FAIL. Syntax, targeted ESLint, Prettier and diff checks passed. No conversion/resource benchmark was repeated.
+- Production profiles and release gate are unchanged. Loaded-policy provenance and host/native release evidence remain BLOCKED. No cloud execution/resources, push, profile activation or Items 17–18. Local test containers auto-removed; runtime/probe images and build cache retained. Branch `security/northflank-probe`, no integration into the demo branch.
