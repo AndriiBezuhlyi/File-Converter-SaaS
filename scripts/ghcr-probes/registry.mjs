@@ -10,7 +10,66 @@ export const image = (role) => {
   assert.ok(ROLES.includes(role));
   return `ghcr.io/andriibezuhlyi/flux-security-probe-${role}`;
 };
+const packageUrl = (role) => {
+  assert.ok(ROLES.includes(role));
+  return `https://api.github.com/users/AndriiBezuhlyi/packages/container/flux-security-probe-${role}`;
+};
+export async function verifyEnvironment(request = fetch) {
+  // Public repository metadata needs no token or added Actions permission.
+  const url =
+    'https://api.github.com/repos/AndriiBezuhlyi/File-Converter-SaaS/environments/ghcr-probe-publication';
+  const response = await request(url, { redirect: 'error' });
+  assert.equal(response.status, 200, 'Environment metadata unavailable; do not bypass review.');
+  const environment = await response.json();
+  assert.ok(
+    environment.protection_rules?.some(
+      (rule) => rule.type === 'required_reviewers' && rule.reviewers?.length > 0,
+    ),
+    'Required reviewer is not configured.',
+  );
+  assert.equal(
+    environment.deployment_branch_policy?.custom_branch_policies,
+    true,
+    'Selected-branch policy is required.',
+  );
+  const branches = await request(`${url}/deployment-branch-policies`, { redirect: 'error' });
+  assert.equal(branches.status, 200);
+  const policies = (await branches.json()).branch_policies;
+  assert.equal(policies?.length, 1);
+  assert.equal(policies[0].name, 'security/northflank-probe');
+  assert.equal(policies[0].type, 'branch');
+}
+export async function publicationPackage(role, token, bootstrap, request = fetch) {
+  if (!bootstrap) {
+    await privatePackage(role, token, request);
+    return 'private';
+  }
+  const response = await request(packageUrl(role), {
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
+    redirect: 'error',
+  });
+  if (response.status === 200) {
+    const pkg = await response.json();
+    assert.equal(pkg.name, `flux-security-probe-${role}`);
+    assert.equal(pkg.visibility, 'private', 'Existing non-private package cannot be bootstrapped.');
+    return 'private';
+  }
+  assert.equal(response.status, 404, 'Only explicit missing-package responses are eligible.');
+  const anonymous = await request(packageUrl(role), { redirect: 'error' });
+  assert.equal(anonymous.status, 404, 'Public or ambiguous package state; no bootstrap.');
+  const owner = await request('https://api.github.com/users/AndriiBezuhlyi', { redirect: 'error' });
+  assert.equal(owner.status, 200);
+  const identity = await owner.json();
+  assert.equal(identity.type, 'User', 'Private-default bootstrap is personal-account only.');
+  assert.equal(identity.login, 'AndriiBezuhlyi');
+  assert.equal(identity.id, 245422656);
+  // GitHub documents initial personal-account packages as private. This path is
+  // explicitly approved, never changes visibility, and still requires tag HEAD 404.
+  // Authenticated 404 may also mean inaccessible: never claim it proves absence.
+  return 'approved-first-publication';
+}
 export async function privatePackage(role, token, request = fetch) {
+  assert.ok(ROLES.includes(role));
   const response = await request(
     `https://api.github.com/users/AndriiBezuhlyi/packages/container/flux-security-probe-${role}`,
     {
@@ -29,7 +88,7 @@ export async function privatePackage(role, token, request = fetch) {
 }
 async function manifest(role, token, request = fetch) {
   const response = await request(
-    `https://ghcr.io/token?service=ghcr.io&scope=repository:andriibezuhlyi/flux-security-probe-${role}:pull`,
+    `https://ghcr.io/token?service=ghcr.io&scope=repository:andriibezuhlyi/flux-security-probe-${role}:pull,push`,
     {
       headers: {
         Authorization: `Basic ${Buffer.from(`AndriiBezuhlyi:${token}`).toString('base64')}`,
@@ -56,13 +115,19 @@ async function manifest(role, token, request = fetch) {
   return { status: result.status, digest: result.headers.get('docker-content-digest') };
 }
 export async function main(mode, { request = fetch, runDocker = spawnSync } = {}) {
+  if (mode === 'environment') {
+    assert.equal(process.env.SOURCE_SHA, SOURCE);
+    await verifyEnvironment(request);
+    return;
+  }
   assert.ok(['preflight', 'publish'].includes(mode));
   assert.equal(process.env.SOURCE_SHA, SOURCE);
   const token = process.env.GHCR_TOKEN;
   assert.ok(token, 'GITHUB_TOKEN is required; no PAT fallback.');
+  const bootstrap = process.env.APPROVE_FIRST_PUBLICATION === 'true';
   // Verify BOTH packages and tag absence before uploading either image. Never overwrite tags.
   for (const role of ROLES) {
-    await privatePackage(role, token, request);
+    await publicationPackage(role, token, bootstrap, request);
     assert.equal(
       (await manifest(role, token, request)).status,
       404,
@@ -99,7 +164,7 @@ process.stdout.write(JSON.stringify({Username:'AndriiBezuhlyi',Secret:process.en
   const published = [];
   try {
     for (const role of ROLES) {
-      await privatePackage(role, token, request);
+      const packageState = await publicationPackage(role, token, bootstrap, request);
       assert.equal(
         (await manifest(role, token, request)).status,
         404,
@@ -124,6 +189,14 @@ process.stdout.write(JSON.stringify({Username:'AndriiBezuhlyi',Secret:process.en
         'Image push failed; partial publication may exist, do not retry automatically.',
       );
       await privatePackage(role, token, request);
+      if (packageState === 'approved-first-publication') {
+        const anonymous = await request(packageUrl(role), { redirect: 'error' });
+        assert.equal(
+          anonymous.status,
+          404,
+          'New package is anonymously visible; stop before publishing the next image.',
+        );
+      }
       const remote = await manifest(role, token, request);
       assert.equal(remote.status, 200);
       assert.equal(remote.digest, expected, 'Remote manifest differs from audited local digest.');
@@ -145,7 +218,7 @@ process.stdout.write(JSON.stringify({Username:'AndriiBezuhlyi',Secret:process.en
 if (process.argv[1] === fileURLToPath(import.meta.url))
   main(process.argv[2]).catch(() => {
     console.error(
-      'BLOCKED: registry checks/publication failed. No auth fallback; inspect sanitized evidence and package settings.',
+      'BLOCKED: registry/environment checks failed. Stop and obtain explicit approval before recovery; partial publication may exist. No auth or visibility fallback.',
     );
     process.exitCode = 1;
   });

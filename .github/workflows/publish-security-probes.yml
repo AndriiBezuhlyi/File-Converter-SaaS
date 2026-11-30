@@ -11,6 +11,11 @@ on:
         required: true
         default: false
         type: boolean
+      approve_first_publication:
+        description: Separately approve first creation of only the two personal GHCR packages using GitHub's private default
+        required: true
+        default: false
+        type: boolean
 permissions:
   contents: read
 concurrency:
@@ -53,7 +58,10 @@ jobs:
       - name: Verify private visibility and unused commit tags before building
         env:
           GHCR_TOKEN: ${{ github.token }}
+          APPROVE_FIRST_PUBLICATION: ${{ inputs.approve_first_publication }}
         run: node scripts/ghcr-probes/registry.mjs preflight
+      - name: Verify supported environment reviewer and branch protections are configured
+        run: node scripts/ghcr-probes/registry.mjs environment
       - uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5
         with:
           daemon-config: '{"features":{"containerd-snapshotter":true}}'
@@ -82,7 +90,10 @@ jobs:
       - name: Publish only audited private images and verify registry manifests
         env:
           GHCR_TOKEN: ${{ github.token }}
-        run: node scripts/ghcr-probes/registry.mjs publish
+          APPROVE_FIRST_PUBLICATION: ${{ inputs.approve_first_publication }}
+        run: |
+          node scripts/ghcr-probes/registry.mjs environment
+          node scripts/ghcr-probes/registry.mjs publish
       - name: Retain sanitized evidence only
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

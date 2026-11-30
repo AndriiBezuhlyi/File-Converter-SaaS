@@ -185,9 +185,11 @@ executable contain no token; token-bearing output goes to Docker's private pipe,
 not the workflow log. Only the preflight/publication steps receive the token in
 their environment, after the source context has been archived separately.
 
-Before either push, package REST lookups must return HTTP 200 and visibility
-`private` for BOTH packages. Missing package, inaccessible package (403/404),
-public visibility or ambiguous registry responses stop without pushing. Existing
+By default, before either push, package REST lookups must return HTTP 200 and
+visibility `private` for BOTH packages. The separate `approve_first_publication`
+input defaults false and enables only the narrowly scoped bootstrap described
+below. Public visibility, HTTP 403/429/5xx or ambiguous registry responses stop
+without pushing. Existing
 commit tags also stop; they are never intentionally overwritten. Visibility/tag
 checks repeat at publication, and visibility/digest checks repeat after each
 push. GHCR tags are not registry-enforced immutable: the workflow refuses reuse
@@ -208,9 +210,10 @@ GitHub artifact attestation or the sandbox release receipt.
 
 ### Required GitHub configuration and approval boundaries
 
-1. Review the workflow/scripts commit, then obtain explicit approval before
-   pushing that commit and before dispatch. No workflow has been pushed/run by
-   this preparation. Existing CI can still run on an approved branch push, but
+1. Review the workflow/scripts update, then obtain separate explicit approvals
+   for the probe-branch push, the registration-only main push, and dispatch.
+   The earlier workflow commit was pushed with approval; these bootstrap changes
+   have not been pushed or run. Existing CI can run on an approved push, but
    this publication workflow cannot publish automatically.
 2. The repository must remain public for the workflow's free-hosted-runner guard;
    packages must remain PRIVATE. Confirm account entitlement without enabling a
@@ -224,26 +227,61 @@ GitHub artifact attestation or the sandbox release receipt.
    `flux-security-probe-api` and `flux-security-probe-worker` package. Package
    linking alone is not always sufficient. No Northflank pull credential is
    created or exposed by the workflow.
-4. **Bootstrap blocker:** if either package does not exist or cannot be inspected
-   using `GITHUB_TOKEN`, this workflow intentionally stops. Do not assume default
-   visibility from repository visibility, grant broad PAT scopes or bypass the
-   check. Obtain separate approval for a concrete private-package bootstrap/access
-   procedure; the current workflow has no bootstrap override.
-5. **Dispatch registration blocker:** GitHub requires a dispatchable workflow to
-   exist on the default branch. If this new workflow is not registered there,
-   pushing only the probe branch may not make it dispatchable. Do not merge or
-   modify `main` as a workaround: request separate approval for the minimal
-   registration change first. There is no `workflow_run` or push-trigger bypass.
+4. **First-publication approval:** `approve_first_publication=true` separately
+   approves creating ONLY the two fixed package names in personal account
+   `AndriiBezuhlyi` (verified numeric owner ID 245422656, type User). Both
+   authenticated and anonymous REST lookups must return 404, followed by registry
+   tag HEAD 404. A 404 may mean inaccessible, not absent: it is not sufficient by
+   itself to establish absence, and 401/403 registry responses never count as 404.
+   An existing 200 response must still be private. No broad PAT or visibility
+   mutation is permitted. Initial creation relies on GitHub's documented
+   [private default for personal packages](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#configuring-visibility-of-packages-for-your-personal-account),
+   not the public repository's visibility. Immediately after each push, require
+   authenticated visibility `private`, anonymous metadata 404 for bootstrap,
+   and the exact remote digest before attempting the other image. If any check
+   fails, stop and request review; never continue, expose pull credentials or
+   automatically change/delete a package. This intentionally cannot protect
+   against an independent administrator changing visibility concurrently or a
+   future change in GitHub's documented default. Re-confirm that default before
+   approving bootstrap. Existing inaccessible packages still require Actions
+   access configuration; the bootstrap input is not a permission fallback.
+5. **Registration-only main change:** a separate branch `ci/register-ghcr-probes`
+   based on remote main `ea887779664210d2ca74b1f49d44de67d713d962` contains ONLY
+   `.github/workflows/publish-security-probes.yml`. The stub declares the same
+   three dispatch inputs, has `permissions: {}`, performs no checkout/build/push,
+   and always exits 1 with an instruction to select the probe branch. Main needs
+   neither probe code nor helper scripts. Publishing still executes the reviewed
+   implementation on `security/northflank-probe`. Obtain explicit approval before
+   a main push; if main has advanced or branch protection requires a PR, stop and
+   prepare a new reviewed registration change without force or merging the probe
+   branch. There is no automatic forwarding or push-trigger publication.
+
+   Prepared registration commit: `367afb2ba85c45c2d76e195f7617ebf20f427923`.
+   Review its one-file diff with `git show 367afb2`. After separately approved
+   pushes only (neither command has been executed):
+
+   ```bash
+   git push origin refs/heads/ci/register-ghcr-probes:refs/heads/main
+   git push origin refs/heads/security/northflank-probe:refs/heads/security/northflank-probe
+   ```
+
+   First re-check remote main still equals the recorded parent SHA. These are
+   ordinary non-force pushes; do not override branch protection or integrate the
+   full probe branch into main. The registration worktree is retained at sibling
+   `Converter-ghcr-registration` with unique unintegrated work.
+
 6. Once prerequisites and approvals exist, select this workflow in Actions,
    choose `security/northflank-probe`, supply its full reviewed workflow SHA and
-   set `approve_publication=true`. CLI equivalent, **not executed here**:
+   set `approve_publication=true`, and separately approve first publication only
+   when needed. CLI equivalent for the approved bootstrap, **not executed here**:
 
    ```bash
    gh workflow run publish-security-probes.yml \
      --repo AndriiBezuhlyi/File-Converter-SaaS \
      --ref security/northflank-probe \
      -f workflow_sha=<full-reviewed-workflow-commit> \
-     -f approve_publication=true
+     -f approve_publication=true \
+     -f approve_first_publication=true
    ```
 
    Only the owner may dispatch; reruns are rejected. The workflow re-checks
@@ -263,3 +301,25 @@ scripts/ghcr-probes/publication.test.mjs`. Also run targeted ESLint, Prettier an
 actionlint. No network authentication/publication is performed by these tests.
 Actual GitHub environment gates, token permissions, package REST access and the
 remote digests can only be verified during a separately approved Actions run.
+
+### Environment availability and observed configuration
+
+Read-only GitHub REST inspection on 2026-11-30 confirmed this repository is
+**public**, owned by a personal User, default branch `main`. The environment
+`ghcr-probe-publication` exists but reports **zero required reviewers and no
+deployment branch policy**. No GitHub settings were changed. The private billing
+plan name is not exposed by the available read-only account tools; it is not
+claimed as verified. For the actual public visibility, GitHub documents required
+reviewers/protection rules as supported on all current plans, including Free:
+[environment availability](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments).
+There is no need to upgrade to a paid plan for this public repository.
+
+The workflow now reads the actual public environment metadata without any added
+token scope, both before build and immediately before publication. It requires
+at least one configured required reviewer and exactly one custom branch policy:
+type `branch`, name `security/northflank-probe`. Unknown/unsupported metadata,
+missing reviewers or wildcard/extra branches stop publication. Configure these
+settings first; if GitHub's actual UI/API cannot provide them, stop for review
+rather than relying on an unavailable rule or removing the gate. If only the
+owner can review, do not enable Prevent self-review without arranging a second
+eligible reviewer: GitHub's self-review setting is separate from availability.
