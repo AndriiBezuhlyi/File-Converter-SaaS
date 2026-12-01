@@ -1,11 +1,55 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync, rmSync, appendFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const SOURCE = '359e54497d60fea721e4376ca3abd6454e3038d9';
 export const ROLES = ['api', 'worker'];
+export function pinnedDockerEnvironment(source = process.env) {
+  const root = source.DOCKER_CONFIG || join(homedir(), '.docker');
+  let context = source.DOCKER_CONTEXT;
+  let endpoint = source.DOCKER_HOST;
+  if (!context && !endpoint) {
+    let config;
+    try {
+      config = readFileSync(join(root, 'config.json'), 'utf8');
+    } catch (error) {
+      if (error.code !== 'ENOENT')
+        throw new Error('Docker configuration unavailable.', { cause: error });
+    }
+    if (config !== undefined) context = JSON.parse(config).currentContext;
+  }
+  if (context && context !== 'default') {
+    const key = createHash('sha256').update(context).digest('hex');
+    const metadata = JSON.parse(
+      readFileSync(join(root, 'contexts/meta', key, 'meta.json'), 'utf8'),
+    );
+    assert.equal(metadata.Name, context, 'Docker context identity mismatch.');
+    endpoint = metadata.Endpoints?.docker?.Host;
+    assert.ok(endpoint, 'Docker context endpoint unavailable; no default fallback.');
+  } else {
+    endpoint ||=
+      process.platform === 'win32'
+        ? 'npipe:////./pipe/docker_engine'
+        : 'unix:///var/run/docker.sock';
+  }
+  // This workflow uses a local Unix socket. Do not copy TLS keys or silently
+  // reinterpret remote contexts when switching to the isolated auth config.
+  assert.ok(
+    /^(unix:\/\/\/|npipe:\/\/\/\/)/.test(endpoint) && !/[\r\n]/.test(endpoint),
+    'Only local Docker endpoints are supported; no endpoint fallback.',
+  );
+  assert.ok(
+    !source.DOCKER_TLS && !source.DOCKER_TLS_VERIFY,
+    'Docker TLS requires separate review.',
+  );
+  const env = { ...source, DOCKER_HOST: endpoint };
+  delete env.DOCKER_CONTEXT;
+  return env;
+}
 export const image = (role) => {
   assert.ok(ROLES.includes(role));
   return `ghcr.io/andriibezuhlyi/flux-security-probe-${role}`;
@@ -185,6 +229,7 @@ export async function main(mode, { request = fetch, runDocker = spawnSync } = {}
   const audited = JSON.parse(readFileSync(join(work, 'evidence/audit.json'), 'utf8'));
   assert.equal(audited.source, SOURCE);
   assert.equal(audited.status, 'PASS');
+  const daemonEnv = pinnedDockerEnvironment();
   const config = join(work, 'docker-auth');
   mkdirSync(config, { mode: 0o700 });
   // Only a helper name is stored. The helper supplies the ephemeral token over its pipe.
@@ -206,7 +251,7 @@ process.stdout.write(JSON.stringify({Username:'AndriiBezuhlyi',Secret:process.en
 `,
     { mode: 0o700 },
   );
-  const env = { ...process.env, DOCKER_CONFIG: config, PATH: `${config}:${process.env.PATH}` };
+  const env = { ...daemonEnv, DOCKER_CONFIG: config, PATH: `${config}:${process.env.PATH}` };
   const published = [];
   try {
     for (const role of ROLES) {
@@ -219,7 +264,7 @@ process.stdout.write(JSON.stringify({Username:'AndriiBezuhlyi',Secret:process.en
       const local = runDocker(
         'docker',
         ['image', 'inspect', '--format', '{{.Id}}', `${image(role)}:${SOURCE}`],
-        { encoding: 'utf8' },
+        { encoding: 'utf8', env: daemonEnv },
       );
       assert.equal(local.status, 0);
       const expected = audited.images.find((row) => row.role === role)?.digest;
