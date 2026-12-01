@@ -229,15 +229,20 @@ GitHub artifact attestation or the sandbox release receipt.
    created or exposed by the workflow.
 4. **First-publication approval:** `approve_first_publication=true` separately
    approves creating ONLY the two fixed package names in personal account
-   `AndriiBezuhlyi` (verified numeric owner ID 245422656, type User). Both
-   authenticated and anonymous REST lookups must return 404, followed by registry
-   tag HEAD 404. A 404 may mean inaccessible, not absent: it is not sufficient by
-   itself to establish absence, and 401/403 registry responses never count as 404.
+   `AndriiBezuhlyi` (verified numeric owner ID 245422656, type User). The
+   authenticated REST lookups must return 404, followed by authenticated registry
+   tag HEAD 404. Anonymous REST metadata may return 401 (authentication required)
+   or 404; neither establishes absence or privacy. Other anonymous responses block.
+   A 404 may mean inaccessible, not absent: it is not sufficient by itself to
+   establish absence. Registry credentials are exchanged for a scoped Bearer token
+   before HEAD; subsequent 401/403 responses never count as tag absence. An initial
+   anonymous Registry 401 challenge is distinct from a GitHub REST API 401 and
+   does not establish package privacy.
    An existing 200 response must still be private. No broad PAT or visibility
    mutation is permitted. Initial creation relies on GitHub's documented
    [private default for personal packages](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#configuring-visibility-of-packages-for-your-personal-account),
    not the public repository's visibility. Immediately after each push, require
-   authenticated visibility `private`, anonymous metadata 404 for bootstrap,
+   authenticated visibility `private`, unavailable anonymous REST metadata for bootstrap,
    and the exact remote digest before attempting the other image. If any check
    fails, stop and request review; never continue, expose pull credentials or
    automatically change/delete a package. This intentionally cannot protect

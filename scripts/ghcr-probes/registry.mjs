@@ -49,6 +49,16 @@ const packageUrl = (role) => {
   assert.ok(ROLES.includes(role));
   return `https://api.github.com/users/AndriiBezuhlyi/packages/container/flux-security-probe-${role}`;
 };
+export async function anonymousPackageMetadata(role, request = fetch) {
+  const response = await request(packageUrl(role), { redirect: 'error' });
+  // This is the GitHub REST API, not the Registry token-auth endpoint.
+  // Its anonymous 401 only means authentication is required. Neither 401 nor
+  // 404 establishes package absence or privacy; authenticated checks remain mandatory.
+  assert.ok(
+    [401, 404].includes(response.status),
+    'Public or ambiguous package state; no bootstrap.',
+  );
+}
 export async function verifyEnvironment(request = fetch) {
   // Public repository metadata needs no token or added Actions permission.
   const url =
@@ -90,8 +100,7 @@ export async function publicationPackage(role, token, bootstrap, request = fetch
     return 'private';
   }
   assert.equal(response.status, 404, 'Only explicit missing-package responses are eligible.');
-  const anonymous = await request(packageUrl(role), { redirect: 'error' });
-  assert.equal(anonymous.status, 404, 'Public or ambiguous package state; no bootstrap.');
+  await anonymousPackageMetadata(role, request);
   const owner = await request('https://api.github.com/users/AndriiBezuhlyi', { redirect: 'error' });
   assert.equal(owner.status, 200);
   const identity = await owner.json();
@@ -122,6 +131,8 @@ export async function privatePackage(role, token, request = fetch) {
   assert.equal(pkg.name, `flux-security-probe-${role}`);
 }
 async function manifest(role, token, request = fetch) {
+  // Exchange credentials for a scoped Registry Bearer token before HEAD.
+  // A 401 after this exchange is an authorization failure, never tag absence.
   const response = await request(
     `https://ghcr.io/token?service=ghcr.io&scope=repository:andriibezuhlyi/flux-security-probe-${role}:pull,push`,
     {
@@ -224,14 +235,8 @@ process.stdout.write(JSON.stringify({Username:'AndriiBezuhlyi',Secret:process.en
         'Image push failed; partial publication may exist, do not retry automatically.',
       );
       await privatePackage(role, token, request);
-      if (packageState === 'approved-first-publication') {
-        const anonymous = await request(packageUrl(role), { redirect: 'error' });
-        assert.equal(
-          anonymous.status,
-          404,
-          'New package is anonymously visible; stop before publishing the next image.',
-        );
-      }
+      if (packageState === 'approved-first-publication')
+        await anonymousPackageMetadata(role, request);
       const remote = await manifest(role, token, request);
       assert.equal(remote.status, 200);
       assert.equal(remote.digest, expected, 'Remote manifest differs from audited local digest.');
