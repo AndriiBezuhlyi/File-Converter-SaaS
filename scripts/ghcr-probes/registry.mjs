@@ -10,6 +10,41 @@ export const image = (role) => {
   assert.ok(ROLES.includes(role));
   return `ghcr.io/andriibezuhlyi/flux-security-probe-${role}`;
 };
+export function diagnosticRequest(request = fetch, report = console.error) {
+  const checks = new Map([
+    ['https://api.github.com/users/AndriiBezuhlyi', 'owner-identity'],
+    ...ROLES.flatMap((role) => [
+      [
+        `https://api.github.com/users/AndriiBezuhlyi/packages/container/flux-security-probe-${role}`,
+        `package-${role}`,
+      ],
+      [
+        `https://ghcr.io/token?service=ghcr.io&scope=repository:andriibezuhlyi/flux-security-probe-${role}:pull,push`,
+        `registry-auth-${role}`,
+      ],
+      [
+        `https://ghcr.io/v2/andriibezuhlyi/flux-security-probe-${role}/manifests/${SOURCE}`,
+        `manifest-${role}`,
+      ],
+    ]),
+  ]);
+  return async (url, options) => {
+    const check = checks.get(url) ?? 'other-check';
+    let response;
+    try {
+      response = await request(url, options);
+    } catch {
+      report(`Registry diagnostic: check=${check}; HTTP=unavailable`);
+      throw new Error('Registry request failed; details withheld.');
+    }
+    const status =
+      Number.isInteger(response.status) && response.status >= 100 && response.status <= 599
+        ? response.status
+        : 'unavailable';
+    report(`Registry diagnostic: check=${check}; HTTP=${status}`);
+    return response;
+  };
+}
 const packageUrl = (role) => {
   assert.ok(ROLES.includes(role));
   return `https://api.github.com/users/AndriiBezuhlyi/packages/container/flux-security-probe-${role}`;
@@ -216,7 +251,7 @@ process.stdout.write(JSON.stringify({Username:'AndriiBezuhlyi',Secret:process.en
   }
 }
 if (process.argv[1] === fileURLToPath(import.meta.url))
-  main(process.argv[2]).catch(() => {
+  main(process.argv[2], { request: diagnosticRequest() }).catch(() => {
     console.error(
       'BLOCKED: registry/environment checks failed. Stop and obtain explicit approval before recovery; partial publication may exist. No auth or visibility fallback.',
     );
