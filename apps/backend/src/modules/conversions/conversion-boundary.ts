@@ -13,6 +13,7 @@ import { SessionService } from '../auth/session.service.js';
 import { RateLimitService } from '../auth/rate-limit.service.js';
 import { GuestCredentialsService } from '../auth/guest/guest-credentials.service.js';
 import type { GuestPrincipal } from '../auth/guest/guest.types.js';
+import { PRIVATE_DEMO, privateDemoUserAllowed } from './private-demo.js';
 import {
   NOTIFICATION_CONFIG,
   type NotificationConfig,
@@ -90,6 +91,12 @@ export class ConversionBoundaryGuard implements CanActivate {
       }
     }
     const principal = request.conversionPrincipal;
+    if (PRIVATE_DEMO && (principal.kind !== 'account' || !privateDemoUserAllowed(principal.userId)))
+      throw new AuthError(
+        403,
+        'PRIVATE_DEMO_RESTRICTED',
+        'This demo requires an approved account.',
+      );
     await this.rates.check(
       submitting ? 'conversion:upload:principal' : 'conversion:poll:principal',
       principal.kind === 'guest' ? principal.guestSessionId : principal.userId,

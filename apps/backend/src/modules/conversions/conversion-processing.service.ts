@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -15,6 +15,8 @@ import {
 import { GuestTrialService } from '../auth/guest/guest-trial.service.js';
 import { ConversionEngine, EngineFailure } from './conversion-engine.js';
 import { MAX_UPLOAD_BYTES, type SourceFormat, type TargetFormat } from './conversion-policy.js';
+import { PRIVATE_DEMO, TRUSTED_SAMPLES, privateDemoUserAllowed } from './private-demo.js';
+import { verifyTrustedSample } from './trusted-samples.js';
 
 const LEASE_MS = 120_000;
 const WINDOW_MS = 3_600_000;
@@ -147,6 +149,10 @@ export class ConversionProcessingService {
     const snapshot = await this.database.client.conversion.findUnique({ where: { id } });
     if (!snapshot || snapshot.status !== 'queued') return;
     const attempt = await this.transition(snapshot, false, async (tx, current, now) => {
+      if (PRIVATE_DEMO && (current.guestSessionId || !privateDemoUserAllowed(current.userId))) {
+        await this.terminal(tx, current, now, 'PRIVATE_DEMO_RESTRICTED');
+        return;
+      }
       const intent = await tx.backgroundTask.findUnique({
         where: { deduplicationKey: `conversion:${id}` },
       });
@@ -198,6 +204,18 @@ export class ConversionProcessingService {
         { signal: AbortSignal.timeout(15_000) },
       );
       if (received !== Number(source.sizeBytes)) throw new EngineFailure('Input size mismatch.');
+      if (TRUSTED_SAMPLES) {
+        try {
+          verifyTrustedSample(
+            await readFile(join(directory, 'input')),
+            attempt.sourceFormat,
+            attempt.targetFormat,
+            source.originalName,
+          );
+        } catch {
+          throw new EngineFailure('Untrusted sample.');
+        }
+      }
       const output = await this.engine.convert(
         join(directory, 'input'),
         attempt.sourceFormat as SourceFormat,

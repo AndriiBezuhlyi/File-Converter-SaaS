@@ -1,6 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { toUSVString } from 'node:util';
 import sharp from 'sharp';
+import { TRUSTED_SAMPLES } from './private-demo.js';
+import { verifyTrustedSample } from './trusted-samples.js';
 import { AnimatedImageFailure, ConversionEngine, EngineFailure } from './conversion-engine.js';
 import { AuthError } from '../auth/auth-error.js';
 import { readDocumentArchive } from './docx-validation.js';
@@ -39,6 +41,14 @@ export async function validateUpload(file: StagedUpload | undefined, body: unkno
   const bytes = await readFile(file.path);
   if (bytes.length !== file.size || bytes.length > MAX_UPLOAD_BYTES)
     throw new AuthError(413, 'FILE_TOO_LARGE', 'The uploaded file exceeds the allowed size.');
+  if (TRUSTED_SAMPLES) {
+    try {
+      const source = body.targetFormat === 'png' ? 'jpg' : 'png';
+      verifyTrustedSample(bytes, source, body.targetFormat, file.originalname);
+    } catch {
+      throw new AuthError(422, 'INVALID_SAMPLE', 'Only bundled trusted samples are permitted.');
+    }
+  }
   // Reject disabled inputs before archive parsing or invoking any decoder.
   if (
     DEMO_MODE &&

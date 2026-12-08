@@ -2558,6 +2558,96 @@
           }
         }
       }
+    },
+    "/api/v1/conversions/samples": {
+      "post": {
+        "operationId": "createSampleConversion",
+        "tags": ["Conversions"],
+        "summary": "Convert a bundled trusted sample without registration",
+        "description": "Enabled only with FLUX_EXECUTION_MODE=trusted-samples and FLUX_DEMO_MODE=true. Accepts only a JSON sampleId; no files, URLs, paths or target overrides. Cookie Origin and CSRF are required. Guest quotas, rates, ownership and result expiry are unchanged. Standard multipart admission is disabled in this mode. Worker independently pins source bytes, identity and direction before native parsing. API keys are rejected.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "guestCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required with cookie principals; not used with API keys."
+          },
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required exact application origin with cookie principals."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrustedSampleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Durably accepted; processing is asynchronous",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversionAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown sample or extra request fields"
+          },
+          "401": {
+            "description": "Missing guest/account credentials or trial consumed"
+          },
+          "403": {
+            "description": "Origin/CSRF failure or API key"
+          },
+          "404": {
+            "description": "Mode disabled"
+          },
+          "409": {
+            "description": "Guest trial already reserved"
+          },
+          "415": {
+            "description": "Only application/json is accepted"
+          },
+          "429": {
+            "description": "Rate or capacity limit reached"
+          },
+          "503": {
+            "description": "Infrastructure unavailable"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3345,6 +3435,17 @@
             "minLength": 1,
             "maxLength": 200,
             "description": "Full display filename including the unchanged existing extension."
+          }
+        }
+      },
+      "TrustedSampleRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sampleId"],
+        "properties": {
+          "sampleId": {
+            "type": "string",
+            "enum": ["gradient-jpg", "gradient-png"]
           }
         }
       }

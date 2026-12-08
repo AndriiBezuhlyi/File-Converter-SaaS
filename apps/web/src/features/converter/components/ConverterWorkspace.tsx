@@ -4,6 +4,8 @@ import { Surface } from '../../../shared/ui/Surface';
 import { Button } from '../../../shared/ui/Button';
 import { ActionLink } from '../../../shared/ui/ActionLink';
 import { FileSelector } from './FileSelector';
+import { SampleSelector } from './SampleSelector';
+import { TRUSTED_SAMPLES_MODE } from '../lib/trusted-samples';
 import { GuestAuthDialog } from './GuestAuthDialog';
 import { ConversionResultPanel } from './ConversionResultPanel';
 import {
@@ -38,6 +40,8 @@ function Workspace(props: WorkspaceProps) {
   // Offline production bootstrap never creates a mock job, credential, or download.
   return props.gateway ? (
     <ConnectedWorkspace {...props} gateway={props.gateway} />
+  ) : TRUSTED_SAMPLES_MODE ? (
+    <SampleSelector />
   ) : (
     <FileSelector />
   );
@@ -49,6 +53,7 @@ function ConnectedWorkspace({
   onJobId,
 }: WorkspaceProps & { gateway: ConversionGateway }) {
   const flow = useConversionFlow(gateway, requestedId, onJobId);
+  const Selector = TRUSTED_SAMPLES_MODE ? SampleSelector : FileSelector;
   const draft = useConverterDraft();
   const shell = useRef<HTMLDivElement>(null);
   const stateHeading = useRef<HTMLHeadingElement>(null);
@@ -112,7 +117,9 @@ function ConnectedWorkspace({
       : flow.upload.isPending
         ? flow.stage === 'checking'
           ? 'Перевіряємо доступ'
-          : 'Завантажуємо файл'
+          : TRUSTED_SAMPLES_MODE
+            ? 'Запускаємо конвертацію зразка'
+            : 'Завантажуємо файл'
         : current?.status === 'completed'
           ? 'Файл готовий'
           : current?.status === 'failed'
@@ -192,12 +199,12 @@ function ConnectedWorkspace({
           inert={showState}
           aria-hidden={showState}
         >
-          <FileSelector
+          <Selector
             key={flow.selectionVersion}
             onConvert={canStart ? flow.submit : undefined}
             locked={waiting || sessionStatus === 'pending'}
             submissionError={rejected}
-            onSelectionChange={flow.selectionChanged}
+            {...(!TRUSTED_SAMPLES_MODE ? { onSelectionChange: flow.selectionChanged } : {})}
             recovery={flow.access.isError ? accessRecovery : null}
             availability={
               flow.access.isError
@@ -321,7 +328,9 @@ function ConnectedWorkspace({
                   role="progressbar"
                   aria-label={
                     flow.stage === 'uploading' && flow.upload.isPending
-                      ? 'Завантаження файла'
+                      ? TRUSTED_SAMPLES_MODE
+                        ? 'Запуск конвертації зразка'
+                        : 'Завантаження файла'
                       : 'Обробка файла'
                   }
                   aria-valuemin={0}
@@ -338,16 +347,20 @@ function ConnectedWorkspace({
                   {flow.upload.isPending && flow.stage === 'uploading'
                     ? percent !== undefined
                       ? `Передано ${percent}%`
-                      : 'Передаємо файл…'
+                      : TRUSTED_SAMPLES_MODE
+                        ? 'Надсилаємо вибір зразка…'
+                        : 'Передаємо файл…'
                     : current?.status === 'queued'
                       ? 'Очікуємо на обробку.'
                       : 'Можна залишити сторінку відкритою.'}
                 </p>
                 {flow.upload.isPending && flow.stage === 'uploading' ? (
                   <p className={styles.helper}>
-                    {percent === 100
-                      ? 'Файл передано. Очікуємо підтвердження прийняття.'
-                      : 'Після завантаження файл ще потрібно обробити.'}
+                    {TRUSTED_SAMPLES_MODE
+                      ? 'Очікуємо підтвердження прийняття зразка.'
+                      : percent === 100
+                        ? 'Файл передано. Очікуємо підтвердження прийняття.'
+                        : 'Після завантаження файл ще потрібно обробити.'}
                   </p>
                 ) : null}
               </>

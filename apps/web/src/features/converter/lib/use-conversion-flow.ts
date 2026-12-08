@@ -7,6 +7,7 @@ import {
   type ConversionGateway,
   type SubmissionOutcome,
   type UploadProgress,
+  type SampleSelection,
 } from './conversion-gateway';
 import type { FileSelection } from './file-selection';
 import { DEMO_MODE } from './file-selection';
@@ -30,7 +31,7 @@ export function useConversionFlow(
   const [dismissedId, setDismissedId] = useState<string | null>(null);
   const [selectionVersion, setSelectionVersion] = useState(0);
   const [selectionName, setSelectionName] = useState<string | null>(null);
-  const attemptSelection = useRef<FileSelection | null>(null);
+  const attemptSelection = useRef<FileSelection | SampleSelection | null>(null);
   const submitting = useRef(false);
   const attempt = useRef(0);
   const mounted = useRef(false);
@@ -134,19 +135,22 @@ export function useConversionFlow(
       }
       setStage('uploading');
       try {
-        const result = await gateway.submit(
-          selection,
-          (next) => {
-            if (!mounted.current || !submitting.current || attempt.current !== currentAttempt)
-              return;
-            setProgress(next);
-          },
-          uploadController.current?.signal,
-        );
+        const result =
+          'sampleId' in selection
+            ? await gateway.submitSample!(selection, uploadController.current?.signal)
+            : await gateway.submit(
+                selection,
+                (next) => {
+                  if (!mounted.current || !submitting.current || attempt.current !== currentAttempt)
+                    return;
+                  setProgress(next);
+                },
+                uploadController.current?.signal,
+              );
         if (!mounted.current) return { kind: 'unknown' };
         if (result.kind === 'accepted' && !isJobId(result.job.id)) return { kind: 'unknown' };
         if (result.kind === 'accepted') {
-          bindJob?.(selection, result.job.id);
+          if (!('sampleId' in selection)) bindJob?.(selection, result.job.id);
           if (result.job.status === 'completed') completeJob?.(result.job.id);
         }
         return result;
@@ -174,8 +178,9 @@ export function useConversionFlow(
     },
   });
 
-  function submit(selection: FileSelection) {
-    if (isCurrent && !isCurrent(selection)) return;
+  function submit(selection: FileSelection | SampleSelection) {
+    if ('sampleId' in selection && !gateway.submitSample) return;
+    if (!('sampleId' in selection) && isCurrent && !isCurrent(selection)) return;
     if (submitting.current || outcome?.kind === 'unknown' || (jobId && !isTerminal(job.data)))
       return;
     if (access.data?.kind === 'guest' && access.data.trial === 'consumed') {
@@ -189,7 +194,7 @@ export function useConversionFlow(
     setProgress(null);
     setOutcome(null);
     attemptSelection.current = selection;
-    setSelectionName(selection.file.name);
+    setSelectionName('sampleId' in selection ? selection.name : selection.file.name);
     upload.mutate();
   }
 

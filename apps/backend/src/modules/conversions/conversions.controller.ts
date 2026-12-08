@@ -33,6 +33,31 @@ import type { StagedUpload } from './upload-validation.js';
 import { UPLOAD_STAGING_DIRECTORY } from './upload-staging.js';
 import { UploadBudgetInterceptor } from './upload-budget.interceptor.js';
 import { downloadDisposition } from '../../common/download-disposition.js';
+import { TRUSTED_SAMPLES } from './private-demo.js';
+import { AuthError } from '../auth/auth-error.js';
+
+@Injectable()
+export class ConversionUploadGuard implements CanActivate {
+  canActivate() {
+    if (TRUSTED_SAMPLES)
+      throw new AuthError(403, 'SAMPLE_ONLY', 'This demo accepts bundled sample IDs only.');
+    return true;
+  }
+}
+
+@Injectable()
+export class TrustedSampleGuard implements CanActivate {
+  canActivate(context: ExecutionContext) {
+    if (!TRUSTED_SAMPLES)
+      throw new AuthError(404, 'NOT_FOUND', 'Sample conversions are not enabled.');
+    const request = context.switchToHttp().getRequest<ConversionRequest>();
+    if (request.conversionPrincipal.kind === 'api')
+      throw new AuthError(403, 'SAMPLE_ONLY', 'Use a first-party guest or account session.');
+    if (!/^application\/json(?:\s*;|$)/i.test(request.get('Content-Type') ?? ''))
+      throw new AuthError(415, 'INVALID_SAMPLE', 'Sample selection requires application/json.');
+    return true;
+  }
+}
 
 @Injectable()
 export class ConversionAdmissionGuard implements CanActivate {
@@ -51,7 +76,7 @@ export class ConversionsController {
   constructor(private readonly conversions: ConversionsService) {}
   @Post()
   @HttpCode(202)
-  @UseGuards(ConversionAdmissionGuard)
+  @UseGuards(ConversionUploadGuard, ConversionAdmissionGuard)
   @UseInterceptors(
     UploadBudgetInterceptor,
     FileInterceptor('file', {
@@ -80,6 +105,13 @@ export class ConversionsController {
     } finally {
       if (file) await unlink(file.path).catch(() => undefined);
     }
+  }
+  @Post('samples')
+  @HttpCode(202)
+  @UseGuards(TrustedSampleGuard, ConversionAdmissionGuard)
+  @UseInterceptors(UploadBudgetInterceptor)
+  createSample(@Req() request: ConversionRequest, @Body() body: unknown) {
+    return this.conversions.createSample(request.conversionPrincipal, body);
   }
   @Get(':id')
   status(@Req() request: ConversionRequest, @Param('id') id: string) {

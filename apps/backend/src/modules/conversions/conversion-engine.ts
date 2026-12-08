@@ -1,16 +1,25 @@
 import { Injectable } from '@nestjs/common';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
-import { readFile } from 'node:fs/promises';
+import { resolve, dirname, join } from 'node:path';
+import { readFile, mkdtemp, rm } from 'node:fs/promises';
 import type { SourceFormat, TargetFormat } from './conversion-policy.js';
 import { DEMO_MODE, supportsDemoDirection } from './conversion-policy.js';
 import { isDocumentSource } from './document-input.js';
+import { PRIVATE_DEMO, TRUSTED_SAMPLES } from './private-demo.js';
+import { verifyTrustedSample } from './trusted-samples.js';
 
 export class EngineFailure extends Error {}
 export class AnimatedImageFailure extends EngineFailure {}
 export const ENGINE_TIMEOUT_MS = 60_000;
 export const MAX_RESULT_BYTES = 40_000_000;
+const privateLimits = [
+  '--as=2147483648',
+  '--cpu=50',
+  '--fsize=40000000',
+  '--nofile=128',
+  '--core=0',
+];
 
 export function sandboxArguments(input: string, source: SourceFormat, target: TargetFormat) {
   return [
@@ -116,6 +125,30 @@ export class ConversionEngine {
   async convert(input: string, source: SourceFormat, target: TargetFormat): Promise<Buffer> {
     if (DEMO_MODE && !supportsDemoDirection(source, target))
       throw new EngineFailure('Unsupported demo direction.');
+    if (TRUSTED_SAMPLES) verifyTrustedSample(await readFile(input), source, target);
+    if (PRIVATE_DEMO || TRUSTED_SAMPLES) {
+      const directory = await mkdtemp(join(dirname(input), 'private-demo-'));
+      try {
+        return await this.run(
+          [
+            ...privateLimits,
+            process.execPath,
+            '--jitless',
+            '--max-old-space-size=128',
+            fileURLToPath(new URL('./engine-process.js', import.meta.url)),
+            source,
+            target,
+          ],
+          {
+            FLUX_DEMO_MODE: 'true',
+            FLUX_PRIVATE_DEMO_INPUT: resolve(input),
+            FLUX_PRIVATE_DEMO_WORKDIR: directory,
+          },
+        );
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    }
     return this.run(sandboxArguments(input, source, target));
   }
   async validateImage(input: string, source: SourceFormat): Promise<void> {
@@ -126,6 +159,25 @@ export class ConversionEngine {
     if (result !== 'valid') throw new EngineFailure('Invalid image.');
   }
   async check() {
+    if (PRIVATE_DEMO || TRUSTED_SAMPLES) {
+      if (
+        (
+          await this.run(
+            [
+              ...privateLimits,
+              process.execPath,
+              '--jitless',
+              '--max-old-space-size=128',
+              '-e',
+              "import('sharp').then(()=>process.stdout.write('ready')).catch(()=>process.exit(1))",
+            ],
+            { FLUX_DEMO_MODE: 'true' },
+          )
+        ).toString() !== 'ready'
+      )
+        throw new Error('Private demo engine unavailable.');
+      return;
+    }
     const args = sandboxArguments('/dev/null', 'jpg', 'png');
     args.splice(
       -3,
@@ -135,11 +187,12 @@ export class ConversionEngine {
     );
     if ((await this.run(args)).toString() !== 'ready') throw new Error('Sandbox unavailable.');
   }
-  private async run(args: string[]): Promise<Buffer> {
+  private async run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<Buffer> {
     if (this.stopping) throw new Error('Worker stopping.');
     if (process.platform !== 'linux') throw new Error('Linux conversion sandbox required.');
     // RLIMIT_NPROC counts a host UID across containers and breaks independent replicas.
-    // One active conversion shares a mandatory, per-worker cgroup budget with its orchestrator.
+    // Explicit non-sandbox modes accept an unlimited PID budget for trusted fixtures only.
+    // CPU/memory limits and deadlines do not prevent process/thread exhaustion.
     const [processLimit, memoryLimit, cpuLimit] = await Promise.all(
       ['pids.max', 'memory.max', 'cpu.max'].map((name) =>
         readFile(`/sys/fs/cgroup/${name}`, 'utf8'),
@@ -147,8 +200,8 @@ export class ConversionEngine {
     );
     const [quota, period] = cpuLimit!.trim().split(/\s+/).map(Number);
     if (
-      !Number.isFinite(Number(processLimit)) ||
-      Number(processLimit) > 128 ||
+      (!((PRIVATE_DEMO || TRUSTED_SAMPLES) && processLimit!.trim() === 'max') &&
+        (!Number.isFinite(Number(processLimit)) || Number(processLimit) > 128)) ||
       !Number.isFinite(Number(memoryLimit)) ||
       Number(memoryLimit) > 1_073_741_824 ||
       !quota ||
@@ -158,7 +211,7 @@ export class ConversionEngine {
       throw new Error('Bounded worker cgroup required.');
     return new Promise((resolveResult, reject) => {
       const child = spawn('/usr/bin/prlimit', args, {
-        env: {},
+        env,
         detached: true,
         stdio: ['ignore', 'pipe', 'ignore'],
       });

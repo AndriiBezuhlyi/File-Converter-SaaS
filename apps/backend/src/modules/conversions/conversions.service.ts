@@ -1,6 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { UPLOAD_STAGING_DIRECTORY } from './upload-staging.js';
+import { TRUSTED_SAMPLES } from './private-demo.js';
+import { trustedSampleBytes } from './trusted-samples.js';
 import { DatabaseService } from '../../infrastructure/database/database.service.js';
 import { StorageService } from '../../infrastructure/storage/storage.service.js';
 import { QueueService } from '../../infrastructure/queue/queue.service.js';
@@ -176,6 +181,38 @@ export class ConversionsService {
       /* Durable acceptance survives a queue outage; the worker reconciles this intent. */
     }
     return { ...this.describe(accepted), status: 'queued' as const };
+  }
+  async createSample(principal: ConversionPrincipal, body: unknown) {
+    if (!TRUSTED_SAMPLES)
+      throw new AuthError(404, 'NOT_FOUND', 'Sample conversions are not enabled.');
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      Array.isArray(body) ||
+      Object.keys(body).length !== 1 ||
+      !('sampleId' in body) ||
+      typeof body.sampleId !== 'string'
+    )
+      throw new AuthError(400, 'INVALID_SAMPLE', 'Provide only a bundled sampleId.');
+    let selected;
+    try {
+      selected = trustedSampleBytes(body.sampleId);
+    } catch {
+      throw new AuthError(400, 'INVALID_SAMPLE', 'Unknown or invalid bundled sample.');
+    }
+    const { sample, bytes } = selected;
+    const directory = await mkdtemp(join(UPLOAD_STAGING_DIRECTORY, 'sample-'));
+    try {
+      const path = join(directory, 'input');
+      await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
+      return await this.create(
+        principal,
+        { path, size: bytes.length, originalname: sample.name },
+        { targetFormat: sample.target },
+      );
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   }
   private describe(conversion: Conversion) {
     return {

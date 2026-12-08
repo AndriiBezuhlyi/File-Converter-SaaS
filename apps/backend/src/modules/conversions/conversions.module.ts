@@ -18,6 +18,8 @@ import { ApiKeysModule } from '../api-keys/api-keys.module.js';
 import { ConversionBoundaryGuard, ConversionSessionMiddleware } from './conversion-boundary.js';
 import {
   ConversionAdmissionGuard,
+  ConversionUploadGuard,
+  TrustedSampleGuard,
   ConversionCapabilitiesController,
   ConversionsController,
 } from './conversions.controller.js';
@@ -40,6 +42,8 @@ import { UploadBudgetInterceptor } from './upload-budget.interceptor.js';
     ConversionBoundaryGuard,
     ConversionSessionMiddleware,
     ConversionAdmissionGuard,
+    ConversionUploadGuard,
+    TrustedSampleGuard,
   ],
 })
 export class ConversionsModule implements NestModule, OnModuleDestroy, OnModuleInit {

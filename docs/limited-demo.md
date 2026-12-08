@@ -41,6 +41,133 @@ and the full frontend build remain available unchanged.
 
 ## Security assessment
 
+### Public trusted-sample portfolio mode
+
+Set `FLUX_EXECUTION_MODE=trusted-samples` and `FLUX_DEMO_MODE=true` on both existing
+API and worker services. This is a separate explicit mode: production `sandbox`
+and UUID-allowlisted `private-demo` retain their existing behavior. No migration,
+new dependency or new hosting resource is needed. Never mix worker modes in one queue.
+
+The public visitor selects a bundled RGB gradient: `gradient-jpg` (JPG to PNG) or
+`gradient-png` (PNG to JPG), both 96 x 64 pixels. Exact bytes and fixed SHA-256
+hashes are embedded in `trusted-sample-data.ts`, compiled into both builds:
+
+| ID           | SHA-256                                                            |
+| ------------ | ------------------------------------------------------------------ |
+| gradient-jpg | `268e9220a7a0cafe35b9b88494afaeb0e824aa9cea3b837ec2084f4a70a38ae5` |
+| gradient-png | `daf612b6bda3f8749f8522f332cf88134fa9efa87730c27d7609d4ac1208d383` |
+
+`POST /api/v1/conversions/samples` accepts only JSON
+`{"sampleId":"gradient-jpg"}` or `{"sampleId":"gradient-png"}`. Unknown IDs,
+URLs, paths and additional fields are rejected. Multipart is rejected without
+Multer or native parsing. Regular `POST /conversions` is disabled for every
+principal in this mode, including signed-in users and API keys. The sample
+endpoint rejects API keys and reuses first-party guest/account Origin and CSRF
+validation, rate limits, preflight, transactional guest reservations and ownership.
+The existing guest quota remains one successful conversion per guest context;
+this is not a permanent per-person abuse prevention guarantee.
+
+The API selects and verifies server-owned bytes before metadata parsing and
+stores them using the existing S3/PostgreSQL admission path. BullMQ carries only
+the conversion ID. Before decoding, the worker independently checks exact source
+hash, canonical sample filename and permitted direction against its bundled
+manifest. The engine repeats the byte/direction check. No database field is needed
+for sample identity: hash and canonical source metadata identify it. Modified or
+stale non-sample jobs fail closed and use normal terminal cleanup. Status and
+download remain protected by the owning guest/account credentials, with existing
+temporary guest retention and expiry. Limits remain 2 MB / 4 MP.
+
+Execution reuses the explicit credential-free child path with unchanged rlimits,
+memory/CPU cgroup checks, deadlines, output cap and attempt cleanup. This mode
+accepts `pids.max=max`, just as the trusted private-fixture exception does.
+There is no filesystem/network sandbox or guaranteed PID/thread budget. A native
+decoder defect can still compromise worker resources or exhaust processes before
+cleanup; timeouts and memory limits do not replace PID isolation. Restricting the
+decoder to fixed trusted bytes removes visitor-controlled image content, not all
+native-code or public-service abuse risk. Production Bubblewrap gates are unchanged.
+
+For deployment, rebuild both existing Dockerfiles from the same reviewed code,
+set the two backend flags above, retain existing database/Redis/storage/SMTP
+settings, resume the API and deploy the worker. Confirm Redis is running and both
+services are ready. Keep the existing private DB/bucket and queue namespace.
+On Vercel set `VITE_FLUX_DEMO_MODE=true`, `VITE_FLUX_TRUSTED_SAMPLES=true` and
+`VITE_API_BASE_URL=/api/v1`, then rebuild. Root `vercel.json` retains the reserved
+`api.example.invalid` rewrite placeholder: substitute only the actual Northflank
+HTTPS API hostname, preserving `/api/:path*` before SPA fallback. Configure trusted
+proxies only from verified ingress information. Before publishing, verify fresh
+guest selection/conversion/download, quota, CSRF, foreign-owner download denial,
+multipart rejection and ordinary-upload rejection through the public Vercel origin.
+
+Local checks use `trusted-samples.spec.ts`, `trusted-samples-http.spec.ts`,
+`test/trusted-samples-engine.linux.mjs` (Linux built worker, both backend mode flags)
+and `test/trusted-samples-http.mjs` (local API on port 3000, origin port 5173,
+existing disposable test dependencies and worker). The HTTP smoke exercises both
+directions with separate guest contexts and validates actual downloaded image bytes.
+
+### Controlled private execution without Bubblewrap
+
+An explicitly approved private test may set the following runtime variables on
+both the API and worker before Node starts:
+
+```dotenv
+FLUX_EXECUTION_MODE=private-demo
+FLUX_DEMO_MODE=true
+FLUX_PRIVATE_DEMO_USER_IDS=<comma-separated UUIDs of approved verified accounts>
+```
+
+Missing demo mode, an empty/malformed account allowlist, or an unknown execution
+mode prevents startup. The default is `FLUX_EXECUTION_MODE=sandbox`; sandbox
+failure never selects the private path automatically. Private mode rejects guest
+and API-key conversion access, as well as sessions outside the UUID allowlist,
+in the existing guard before multipart parsing. Existing session verification,
+Origin, CSRF, rate limits and ownership checks still apply. The worker rejects
+queued guest/unapproved-owner jobs before reading S3 and uses existing terminal
+failure and input cleanup handling. Use a dedicated demo queue/database/bucket,
+and only operator-owned JPG/PNG fixtures. Do not mix workers in different modes.
+
+The private path reuses the Sharp entrypoint in a separate Linux subprocess with
+an explicit non-secret environment, per-attempt temporary directory, existing
+rlimits, cgroup checks, deadlines and output cap. Input remains 2 MB / 4 MP;
+Sharp cache is disabled, concurrency is one, and its decode/format checks remain.
+Normal attempt cleanup also removes private child files on success/failure.
+Existing PostgreSQL, Redis/BullMQ, S3 and SMTP integrations are unchanged.
+
+This child has no Bubblewrap filesystem or network isolation and is not qualified
+for untrusted public uploads. A native decoder exploit could access the worker
+filesystem, network or parent-process secrets despite the empty child environment.
+Only explicitly trusted accounts may submit files. Keep the API private until
+the new guard and mode are active on both workloads; do not expose an older API.
+The existing production release gate remains blocked and unchanged.
+
+Northflank deployment uses the existing runtime Dockerfiles and commands. Keep
+one instance, 0.2 CPU / 512 MiB and a writable private temporary directory. The
+engine still requires readable cgroup v2 limits: `memory.max <=1073741824` and
+positive CPU quota no greater than one CPU. Only explicit `private-demo` accepts
+`pids.max=max`; finite PID limits must still be at most 128. Production Bubblewrap
+continues to require finite `pids.max <=128`, with no automatic fallback.
+
+With `pids.max=max`, private-demo has no enforced process-tree PID/thread budget.
+A decoder defect or compromised child could exhaust processes/threads and deny
+service to the worker or other workloads before cleanup. Memory/CPU limits,
+Sharp concurrency and timeouts do not replace a PID limit or eliminate this risk.
+This exception is accepted only for operator-owned, trusted JPG/PNG test fixtures
+submitted by verified allowlisted accounts. Allowlisting does not establish file
+trust automatically; operators must not submit third-party or untrusted files.
+
+Root `vercel.json` is prepared from `infra/vercel.portfolio.example.json` with
+reserved placeholder `api.example.invalid`. Replace it with the actual Northflank
+HTTPS hostname before deploying; the placeholder is not a live API address. Keep the existing
+`/api/:path*` to `https://<API-host>/api/:path*` rewrite before SPA fallback and
+the `no-store` header. Build with `VITE_API_BASE_URL=/api/v1` and
+`VITE_FLUX_DEMO_MODE=true`. Set backend `APP_ORIGIN` to
+`https://flux-converter-six.vercel.app`; preserve Secure cookies and CSRF.
+Configure `AUTH_TRUSTED_PROXIES` only from verified ingress IPs/CIDRs. Do not use
+trust-all or expose credentials as `VITE_*` values. End-to-end testing must verify
+approved account login, CSRF, both conversions/downloads, and 403 rejection of
+guest/non-allowlisted/API-key uploads before enabling the private demo.
+
+The remaining assessment below describes the production Bubblewrap path.
+
 Bubblewrap, `--unshare-all`, empty inherited environment, namespace-local proc/dev,
 bounded tmpfs, no network in the attempt, subprocess deadlines/rlimits and cgroup
 checks remain enabled. Only the non-secret demo flag is added to the sandbox's

@@ -519,6 +519,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/conversions/samples": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Convert a bundled trusted sample without registration
+         * @description Enabled only with FLUX_EXECUTION_MODE=trusted-samples and FLUX_DEMO_MODE=true. Accepts only a JSON sampleId; no files, URLs, paths or target overrides. Cookie Origin and CSRF are required. Guest quotas, rates, ownership and result expiry are unchanged. Standard multipart admission is disabled in this mode. Worker independently pins source bytes, identity and direction before native parsing. API keys are rejected.
+         */
+        post: operations["createSampleConversion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -797,6 +817,10 @@ export interface components {
         FileRename: {
             /** @description Full display filename including the unchanged existing extension. */
             name: string;
+        };
+        TrustedSampleRequest: {
+            /** @enum {string} */
+            sampleId: "gradient-jpg" | "gradient-png";
         };
     };
     responses: {
@@ -2299,6 +2323,92 @@ export interface operations {
             403: components["responses"]["Auth403"];
             429: components["responses"]["Auth429"];
             503: components["responses"]["Auth503"];
+        };
+    };
+    createSampleConversion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with cookie principals; not used with API keys. */
+                "X-CSRF-Token"?: string;
+                /** @description Required exact application origin with cookie principals. */
+                Origin?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrustedSampleRequest"];
+            };
+        };
+        responses: {
+            /** @description Durably accepted; processing is asynchronous */
+            202: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversionAccepted"];
+                };
+            };
+            /** @description Unknown sample or extra request fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing guest/account credentials or trial consumed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Origin/CSRF failure or API key */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Mode disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Guest trial already reserved */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Only application/json is accepted */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Rate or capacity limit reached */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Infrastructure unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
 }

@@ -1,4 +1,10 @@
 import type { FileSelection, SourceFormat, TargetFormat } from './file-selection';
+import type { components } from '@converter/contracts';
+
+export interface SampleSelection {
+  sampleId: components['schemas']['TrustedSampleRequest']['sampleId'];
+  name: string;
+}
 
 // Frontend view models, not HTTP DTOs. Item 8 maps the generated contract to this port.
 // No transport is enabled until the guest/auth contract and real endpoints exist.
@@ -70,6 +76,7 @@ export interface ConversionGateway {
     signal?: AbortSignal,
   ): Promise<SubmissionOutcome>;
   readJob(id: string, signal: AbortSignal): Promise<ConversionJob>;
+  submitSample?(selection: SampleSelection, signal?: AbortSignal): Promise<SubmissionOutcome>;
   download(id: string): Promise<{ blob: Blob; name: string }>;
 }
 

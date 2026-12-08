@@ -150,6 +150,22 @@
 .convert {
   inline-size: 100%;
 }
+.sampleOptions {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control);
+
+  label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-block-size: 44px;
+    cursor: pointer;
+  }
+}
 .availability {
   margin: 0;
   font-size: 0.875rem;

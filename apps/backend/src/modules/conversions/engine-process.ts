@@ -1,6 +1,7 @@
-// This entry point runs only inside the per-attempt Linux sandbox, without service credentials.
+// Credential-free child: production Bubblewrap, or explicitly restricted private demo.
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
 import { CONVERSION_DIRECTIONS, MAX_IMAGE_PIXELS, type SourceFormat } from './conversion-policy.js';
 import { DEMO_MODE, supportsDemoDirection } from './conversion-policy.js';
 import { AnimatedImageError, validateImageInput } from './image-input.js';
@@ -105,6 +106,21 @@ async function main() {
   const [source, target] = process.argv.slice(2);
   if (DEMO_MODE && !supportsDemoDirection(source ?? '', target ?? ''))
     throw new Error('Unsupported demo direction.');
+  const privateInput = process.env.FLUX_PRIVATE_DEMO_INPUT;
+  const privateWork = process.env.FLUX_PRIVATE_DEMO_WORKDIR;
+  if (
+    (privateInput || privateWork) &&
+    (!DEMO_MODE ||
+      !privateInput ||
+      !privateWork ||
+      !isAbsolute(privateInput) ||
+      !isAbsolute(privateWork) ||
+      !supportsDemoDirection(source ?? '', target ?? ''))
+  )
+    throw new Error('Invalid private demo child configuration.');
+  const work = privateWork ?? '/work';
+  const input = privateInput ?? (isDocumentSource(source!) ? `/input.${source}` : '/input');
+  const output = join(work, 'result');
   if (process.argv[4] === '--validate-only') {
     try {
       await validateImageInput('/input', source!);
@@ -119,14 +135,9 @@ async function main() {
   const adapters: Converter[] = [new SharpImageConverter(), new LibreOfficeDocumentConverter()];
   const adapter = adapters.find((candidate) => candidate.supports(source, target));
   if (!adapter || !target) throw new Error('Unsupported direction.');
-  await mkdir('/work/tmp', { recursive: true });
-  await adapter.convert(
-    isDocumentSource(source!) ? `/input.${source}` : '/input',
-    '/work/result',
-    { target },
-    { signal: AbortSignal.timeout(55_000) },
-  );
-  const result = await readFile('/work/result');
+  await mkdir(join(work, 'tmp'), { recursive: true });
+  await adapter.convert(input, output, { target }, { signal: AbortSignal.timeout(55_000) });
+  const result = await readFile(output);
   if (!result.length || result.length > 40_000_000) throw new Error('Output limit.');
   if (
     target === 'pdf' &&

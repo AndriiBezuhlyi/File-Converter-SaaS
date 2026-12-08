@@ -3,16 +3,24 @@ import { useSearchParams } from 'react-router';
 import { ConverterWorkspace } from '../../features/converter/components/ConverterWorkspace';
 import type { ConversionGateway } from '../../features/converter/lib/conversion-gateway';
 import { DEMO_MODE } from '../../features/converter/lib/file-selection';
+import { TRUSTED_SAMPLES_MODE } from '../../features/converter/lib/trusted-samples';
 import styles from './ConverterPage.module.scss';
 
 const steps = [
   {
-    title: 'Виберіть файл',
-    description: DEMO_MODE
-      ? 'Виберіть JPG або PNG до 2 МБ та 4 млн пікселів.'
-      : 'Перетягніть зображення або документ чи виберіть його на пристрої.',
+    title: TRUSTED_SAMPLES_MODE ? 'Виберіть зразок' : 'Виберіть файл',
+    description: TRUSTED_SAMPLES_MODE
+      ? 'Оберіть готовий JPG або PNG. Власні файли не приймаються.'
+      : DEMO_MODE
+        ? 'Виберіть JPG або PNG до 2 МБ та 4 млн пікселів.'
+        : 'Перетягніть зображення або документ чи виберіть його на пристрої.',
   },
-  { title: 'Оберіть формат', description: 'Виберіть, у який формат потрібно конвертувати файл.' },
+  {
+    title: TRUSTED_SAMPLES_MODE ? 'Запустіть конвертацію' : 'Оберіть формат',
+    description: TRUSTED_SAMPLES_MODE
+      ? 'Сервер конвертує вибраний зразок JPG ↔ PNG.'
+      : 'Виберіть, у який формат потрібно конвертувати файл.',
+  },
   {
     title: 'Завантажте результат',
     description: 'Після конвертації ви зможете завантажити готовий файл.',
@@ -42,9 +50,11 @@ export function ConverterPage({ gateway }: { gateway?: ConversionGateway } = {})
         <div>
           <h1 className={styles.heading}>Конвертуй файли без зайвих труднощів</h1>
           <p className={styles.intro}>
-            {DEMO_MODE
-              ? 'Портфоліо-демо: справжня конвертація JPG ↔ PNG.'
-              : 'Зображення та документи — у потрібному форматі.'}
+            {TRUSTED_SAMPLES_MODE
+              ? 'Портфоліо-демо: конвертація готових JPG ↔ PNG зразків без реєстрації.'
+              : DEMO_MODE
+                ? 'Портфоліо-демо: справжня конвертація JPG ↔ PNG.'
+                : 'Зображення та документи — у потрібному форматі.'}
           </p>
           <div className={styles.formats}>
             <p>
