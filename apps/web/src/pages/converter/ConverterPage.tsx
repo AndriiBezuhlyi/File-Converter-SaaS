@@ -2,14 +2,25 @@ import { ArrowDown } from 'lucide-react';
 import { useSearchParams } from 'react-router';
 import { ConverterWorkspace } from '../../features/converter/components/ConverterWorkspace';
 import type { ConversionGateway } from '../../features/converter/lib/conversion-gateway';
+import { DEMO_MODE } from '../../features/converter/lib/file-selection';
+import { TRUSTED_SAMPLES_MODE } from '../../features/converter/lib/trusted-samples';
 import styles from './ConverterPage.module.scss';
 
 const steps = [
   {
-    title: 'Виберіть файл',
-    description: 'Перетягніть зображення або документ чи виберіть його на пристрої.',
+    title: TRUSTED_SAMPLES_MODE ? 'Виберіть зразок' : 'Виберіть файл',
+    description: TRUSTED_SAMPLES_MODE
+      ? 'Оберіть готовий JPG або PNG. Власні файли не приймаються.'
+      : DEMO_MODE
+        ? 'Виберіть JPG або PNG до 2 МБ та 4 млн пікселів.'
+        : 'Перетягніть зображення або документ чи виберіть його на пристрої.',
   },
-  { title: 'Оберіть формат', description: 'Виберіть, у який формат потрібно конвертувати файл.' },
+  {
+    title: TRUSTED_SAMPLES_MODE ? 'Запустіть конвертацію' : 'Оберіть формат',
+    description: TRUSTED_SAMPLES_MODE
+      ? 'Сервер конвертує вибраний зразок JPG ↔ PNG.'
+      : 'Виберіть, у який формат потрібно конвертувати файл.',
+  },
   {
     title: 'Завантажте результат',
     description: 'Після конвертації ви зможете завантажити готовий файл.',
@@ -38,20 +49,28 @@ export function ConverterPage({ gateway }: { gateway?: ConversionGateway } = {})
       <div className={styles.hero} data-home-hero>
         <div>
           <h1 className={styles.heading}>Конвертуй файли без зайвих труднощів</h1>
-          <p className={styles.intro}>Зображення та документи — у потрібному форматі.</p>
+          <p className={styles.intro}>
+            {TRUSTED_SAMPLES_MODE
+              ? 'Портфоліо-демо: конвертація готових JPG ↔ PNG зразків без реєстрації.'
+              : DEMO_MODE
+                ? 'Портфоліо-демо: справжня конвертація JPG ↔ PNG.'
+                : 'Зображення та документи — у потрібному форматі.'}
+          </p>
           <div className={styles.formats}>
             <p>
               <span className={styles.groupLabel}>Зображення:</span>
-              <FormatGroup formats={imageFormats} />
+              <FormatGroup formats={DEMO_MODE ? ['jpg', 'png'] : imageFormats} />
             </p>
-            <p>
-              <span className={styles.groupLabel}>Документи:</span>
-              <FormatGroup formats={documentFormats} />
-              <span className={styles.direction} aria-label="у">
-                →
-              </span>
-              <FormatGroup formats={['pdf']} />
-            </p>
+            {!DEMO_MODE && (
+              <p>
+                <span className={styles.groupLabel}>Документи:</span>
+                <FormatGroup formats={documentFormats} />
+                <span className={styles.direction} aria-label="у">
+                  →
+                </span>
+                <FormatGroup formats={['pdf']} />
+              </p>
+            )}
           </div>
           <a className={styles.anchor} href="#how-it-works">
             Як це працює <ArrowDown size={20} strokeWidth={1.75} aria-hidden="true" />

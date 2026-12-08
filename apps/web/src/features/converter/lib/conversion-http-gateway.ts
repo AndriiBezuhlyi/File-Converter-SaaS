@@ -6,7 +6,13 @@ import {
   ConversionRequestError,
   type ConversionGateway,
   type ConversionJob,
+  type SampleSelection,
+  type SubmissionOutcome,
+  type UploadProgress,
 } from './conversion-gateway';
+
+import type { FileSelection } from './file-selection';
+import { TRUSTED_SAMPLES_MODE } from './trusted-samples';
 
 const summary = z.object({
   id: z.string().uuid(),
@@ -107,7 +113,67 @@ export function createConversionGateway(
   let bootstrap: Promise<components['schemas']['GuestSession']> | undefined;
   // Tab-memory recovery only. Every status/download still requires server authorization.
   let lastAcceptedId: string | null = null;
-  return {
+  async function submit(
+    selection: FileSelection | SampleSelection,
+    onProgress?: (progress: UploadProgress) => void,
+    signal?: AbortSignal,
+  ): Promise<SubmissionOutcome> {
+    if (TRUSTED_SAMPLES_MODE !== 'sampleId' in selection)
+      return { kind: 'rejected', reason: 'invalid-file' };
+    try {
+      const token = await client.http.json({
+        path: 'auth/csrf',
+        ...(signal ? { signal } : {}),
+        decode: (value) => z.object({ csrfToken: z.string() }).parse(value),
+      });
+      let body: FormData | components['schemas']['TrustedSampleRequest'];
+      if ('sampleId' in selection) body = { sampleId: selection.sampleId };
+      else {
+        body = new FormData();
+        body.append('file', selection.file);
+        body.append('targetFormat', selection.targetFormat);
+      }
+      const job = await client.http.json({
+        path: 'sampleId' in selection ? 'conversions/samples' : 'conversions',
+        ...(signal ? { signal } : {}),
+        method: 'POST',
+        body,
+        csrf: { headerName: 'X-CSRF-Token', value: token.csrfToken },
+        ...(!('sampleId' in selection) && onProgress ? { onUploadProgress: onProgress } : {}),
+        statuses: [202],
+        decode: (value) => accepted.parse(value),
+      });
+      lastAcceptedId = job.id;
+      return {
+        kind: 'accepted',
+        job: { ...job, sourceName: 'sampleId' in selection ? selection.name : selection.file.name },
+      };
+    } catch (error) {
+      if (error instanceof ApiRequestError) {
+        if (error.status === 422) {
+          if (error.code === 'ANIMATED_GIF') return { kind: 'rejected', reason: 'animated-gif' };
+          if (error.code === 'ANIMATED_WEBP') return { kind: 'rejected', reason: 'animated-webp' };
+          if (error.code === 'ANIMATED_AVIF') return { kind: 'rejected', reason: 'animated-avif' };
+        }
+        if (error.status === 401) return { kind: 'sign-in-required' };
+        if (error.status === 429) return { kind: 'rejected', reason: 'rate-limit' };
+        if (
+          error.status === 400 ||
+          error.status === 413 ||
+          error.status === 415 ||
+          error.status === 422
+        )
+          return { kind: 'rejected', reason: 'invalid-file' };
+        if (error.status === 409 && error.code === 'GUEST_CONVERSION_IN_PROGRESS') {
+          bootstrap = undefined;
+          const access = await gateway.readAccess(new AbortController().signal);
+          if (access.jobId) return { kind: 'active', jobId: access.jobId };
+        }
+      }
+      return { kind: 'unknown' };
+    }
+  }
+  const gateway: ConversionGateway = {
     scope: `${client.http.scope}:${identity}`,
     async readAccess(signal) {
       try {
@@ -138,54 +204,11 @@ export function createConversionGateway(
         return requestError(error);
       }
     },
-    async submit(selection, onProgress, signal) {
-      try {
-        const token = await client.http.json({
-          path: 'auth/csrf',
-          ...(signal ? { signal } : {}),
-          decode: (value) => z.object({ csrfToken: z.string() }).parse(value),
-        });
-        const body = new FormData();
-        body.append('file', selection.file);
-        body.append('targetFormat', selection.targetFormat);
-        const job = await client.http.json({
-          path: 'conversions',
-          ...(signal ? { signal } : {}),
-          method: 'POST',
-          body,
-          csrf: { headerName: 'X-CSRF-Token', value: token.csrfToken },
-          onUploadProgress: onProgress,
-          statuses: [202],
-          decode: (value) => accepted.parse(value),
-        });
-        lastAcceptedId = job.id;
-        return { kind: 'accepted', job: { ...job, sourceName: selection.file.name } };
-      } catch (error) {
-        if (error instanceof ApiRequestError) {
-          if (error.status === 422) {
-            if (error.code === 'ANIMATED_GIF') return { kind: 'rejected', reason: 'animated-gif' };
-            if (error.code === 'ANIMATED_WEBP')
-              return { kind: 'rejected', reason: 'animated-webp' };
-            if (error.code === 'ANIMATED_AVIF')
-              return { kind: 'rejected', reason: 'animated-avif' };
-          }
-          if (error.status === 401) return { kind: 'sign-in-required' };
-          if (error.status === 429) return { kind: 'rejected', reason: 'rate-limit' };
-          if (
-            error.status === 400 ||
-            error.status === 413 ||
-            error.status === 415 ||
-            error.status === 422
-          )
-            return { kind: 'rejected', reason: 'invalid-file' };
-          if (error.status === 409 && error.code === 'GUEST_CONVERSION_IN_PROGRESS') {
-            bootstrap = undefined;
-            const access = await this.readAccess(new AbortController().signal);
-            if (access.jobId) return { kind: 'active', jobId: access.jobId };
-          }
-        }
-        return { kind: 'unknown' };
-      }
+    submit(selection, onProgress, signal) {
+      return submit(selection, onProgress, signal);
+    },
+    submitSample(selection, signal) {
+      return submit(selection, undefined, signal);
     },
     async readJob(id, signal) {
       try {
@@ -220,4 +243,5 @@ export function createConversionGateway(
       }
     },
   };
+  return gateway;
 }
