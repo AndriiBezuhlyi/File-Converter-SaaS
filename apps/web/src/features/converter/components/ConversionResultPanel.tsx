@@ -9,6 +9,7 @@ import {
   type ConversionJob,
 } from '../lib/conversion-gateway';
 import { formatFileSize } from '../lib/file-selection';
+import { TRUSTED_SAMPLES_MODE } from '../lib/trusted-samples';
 import { saveDownload } from '../../../shared/lib/save-download';
 import styles from './ConversionWorkspace.module.scss';
 
@@ -128,7 +129,7 @@ export function ConversionResultPanel({
           onClick={nextFile}
           disabled={nextDisabled || download.isPending}
         >
-          Конвертувати інший файл
+          {TRUSTED_SAMPLES_MODE ? 'Конвертувати інший зразок' : 'Конвертувати інший файл'}
         </Button>
       </div>
       <p className={styles.helper}>

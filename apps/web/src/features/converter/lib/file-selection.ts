@@ -14,8 +14,11 @@ export type SourceFormat =
 export type TargetFormat = 'jpg' | 'png' | 'webp' | 'avif' | 'pdf';
 
 // Local UX limit in decimal MB; the future server capabilities remain authoritative.
-export const MAX_FILE_SIZE_BYTES = 20_000_000;
-export const FILE_ACCEPT = '.jpg,.jpeg,.png,.webp,.avif,.gif,.svg,.docx,.odt,.xlsx,.pptx,.csv,.txt';
+export const DEMO_MODE = import.meta.env.VITE_FLUX_DEMO_MODE === 'true';
+export const MAX_FILE_SIZE_BYTES = DEMO_MODE ? 2_000_000 : 20_000_000;
+export const FILE_ACCEPT = DEMO_MODE
+  ? '.jpg,.jpeg,.png'
+  : '.jpg,.jpeg,.png,.webp,.avif,.gif,.svg,.docx,.odt,.xlsx,.pptx,.csv,.txt';
 
 const targets: Record<SourceFormat, readonly TargetFormat[]> = {
   jpg: ['png', 'webp', 'avif'],
@@ -41,6 +44,7 @@ export interface FileSelection {
 type SelectionResult = { ok: true; selection: FileSelection } | { ok: false; error: string };
 
 export function getTargetFormats(source: SourceFormat): readonly TargetFormat[] {
+  if (DEMO_MODE) return source === 'jpg' ? ['png'] : source === 'png' ? ['jpg'] : [];
   return targets[source];
 }
 
@@ -50,9 +54,11 @@ export function validateFileSelection(files: readonly File[]): SelectionResult {
   const file = files[0]!;
   if (file.size === 0) return { ok: false, error: 'Файл порожній. Виберіть інший файл.' };
   if (file.size > MAX_FILE_SIZE_BYTES)
-    return { ok: false, error: 'Файл завеликий. Максимальний розмір — 20 МБ.' };
+    return { ok: false, error: `Файл завеликий. Максимальний розмір — ${DEMO_MODE ? 2 : 20} МБ.` };
   const extension = file.name.split('.').at(-1)?.toLowerCase();
   const sourceFormat = extension === 'jpeg' ? 'jpg' : extension;
+  if (DEMO_MODE && sourceFormat !== 'jpg' && sourceFormat !== 'png')
+    return { ok: false, error: 'Демо підтримує лише JPG ↔ PNG, до 2 МБ та 4 млн пікселів.' };
   if (!file.name.includes('.') || !sourceFormat || !Object.hasOwn(targets, sourceFormat)) {
     return {
       ok: false,
@@ -65,7 +71,7 @@ export function validateFileSelection(files: readonly File[]): SelectionResult {
     selection: {
       file,
       sourceFormat: sourceFormat as SourceFormat,
-      targetFormat: targets[sourceFormat as SourceFormat][0]!,
+      targetFormat: getTargetFormats(sourceFormat as SourceFormat)[0]!,
     },
   };
 }
