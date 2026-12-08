@@ -12,6 +12,7 @@ import { QueueService } from './queue/queue.service.js';
 import { StorageService } from './storage/storage.service.js';
 import { EmailService } from './email/email.service.js';
 import { bounded, type InfrastructureDependency } from './dependency.js';
+import { logBootstrapStage } from './bootstrap-stage.js';
 
 export interface Readiness {
   status: 'ok' | 'unavailable';
@@ -45,6 +46,16 @@ export class InfrastructureService
       Object.values(this.dependencies).map((dependency) =>
         bounded(dependency.start(), this.config.INFRA_TIMEOUT_MS),
       ),
+    );
+    const stages = [
+      'dependency.database',
+      'dependency.redis',
+      'dependency.queue',
+      'dependency.storage',
+      'dependency.email',
+    ] as const;
+    results.forEach((result, index) =>
+      logBootstrapStage(stages[index]!, result.status === 'fulfilled'),
     );
     if (results.some((result) => result.status === 'rejected')) {
       await this.onApplicationShutdown();

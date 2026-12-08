@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { INFRA_CONFIG, type InfrastructureEnvironment } from '../config/infrastructure-config.js';
 import { InfrastructureService } from '../infrastructure.service.js';
 import type { InfrastructureDependency } from '../dependency.js';
+import { bootstrapStage } from '../bootstrap-stage.js';
 
 export const WORKER_FEATURE_READINESS = Symbol('WORKER_FEATURE_READINESS');
 
@@ -26,8 +27,10 @@ export class WorkerHealth implements OnApplicationBootstrap, BeforeApplicationSh
     private readonly feature?: Pick<InfrastructureDependency, 'check'>,
   ) {}
   async onApplicationBootstrap() {
-    await mkdir(this.config.WORKER_TEMP_DIR, { recursive: true, mode: 0o700 });
-    await this.tick();
+    await bootstrapStage('worker.health-file', async () => {
+      await mkdir(this.config.WORKER_TEMP_DIR, { recursive: true, mode: 0o700 });
+      await this.tick();
+    });
   }
   private async tick() {
     if (this.stopping) return;

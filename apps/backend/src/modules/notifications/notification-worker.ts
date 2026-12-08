@@ -15,6 +15,7 @@ import { DatabaseService } from '../../infrastructure/database/database.service.
 import { InfrastructureService } from '../../infrastructure/infrastructure.service.js';
 import { bounded } from '../../infrastructure/dependency.js';
 import { NotificationDeliveryService } from './notification-delivery.service.js';
+import { bootstrapStage } from '../../infrastructure/bootstrap-stage.js';
 
 export const NOTIFICATION_QUEUE = 'notifications';
 @Injectable()
@@ -47,41 +48,47 @@ export class NotificationWorker implements OnApplicationBootstrap, BeforeApplica
   }
   async onApplicationBootstrap() {
     // Dependency module hooks run first. Never consume while shared infrastructure is unready.
-    if ((await this.infrastructure.readiness()).status !== 'ok')
-      throw new Error('Notification infrastructure is not ready.');
+    await bootstrapStage('notification.infrastructure-ready', async () => {
+      if ((await this.infrastructure.readiness()).status !== 'ok')
+        throw new Error('Notification infrastructure is not ready.');
+    });
     try {
-      await bounded(this.connection.connect(), this.config.INFRA_TIMEOUT_MS);
-      const options = {
-        connection: this.connection,
-        prefix: `${this.config.REDIS_NAMESPACE}:queue`,
-      };
-      this.queue = new Queue<{ taskId: string }>(NOTIFICATION_QUEUE, options);
-      this.worker = new Worker<{ taskId: string }>(
-        NOTIFICATION_QUEUE,
-        async (job) => {
-          const taskId: unknown = job.data.taskId;
-          if (
-            typeof taskId !== 'string' ||
-            !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(taskId)
-          )
-            throw new Error('Invalid notification reference.');
-          await this.delivery.deliver(taskId);
-        },
-        { ...options, concurrency: 2, lockDuration: 60_000 },
+      await bootstrapStage('notification.redis', () =>
+        bounded(this.connection.connect(), this.config.INFRA_TIMEOUT_MS),
       );
-      this.queue.on('error', () =>
-        Logger.warn('Notification queue unavailable.', 'NotificationWorker'),
-      );
-      this.worker.on('error', () =>
-        Logger.warn('Notification worker unavailable.', 'NotificationWorker'),
-      );
-      this.worker.on('failed', () =>
-        Logger.warn('Notification attempt failed.', 'NotificationWorker'),
-      );
-      await bounded(
-        Promise.all([this.queue.waitUntilReady(), this.worker.waitUntilReady()]),
-        this.config.INFRA_TIMEOUT_MS,
-      );
+      await bootstrapStage('notification.queue-ready', async () => {
+        const options = {
+          connection: this.connection,
+          prefix: `${this.config.REDIS_NAMESPACE}:queue`,
+        };
+        this.queue = new Queue<{ taskId: string }>(NOTIFICATION_QUEUE, options);
+        this.worker = new Worker<{ taskId: string }>(
+          NOTIFICATION_QUEUE,
+          async (job) => {
+            const taskId: unknown = job.data.taskId;
+            if (
+              typeof taskId !== 'string' ||
+              !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(taskId)
+            )
+              throw new Error('Invalid notification reference.');
+            await this.delivery.deliver(taskId);
+          },
+          { ...options, concurrency: 2, lockDuration: 60_000 },
+        );
+        this.queue.on('error', () =>
+          Logger.warn('Notification queue unavailable.', 'NotificationWorker'),
+        );
+        this.worker.on('error', () =>
+          Logger.warn('Notification worker unavailable.', 'NotificationWorker'),
+        );
+        this.worker.on('failed', () =>
+          Logger.warn('Notification attempt failed.', 'NotificationWorker'),
+        );
+        await bounded(
+          Promise.all([this.queue.waitUntilReady(), this.worker.waitUntilReady()]),
+          this.config.INFRA_TIMEOUT_MS,
+        );
+      });
       await this.tick();
     } catch {
       await this.beforeApplicationShutdown();

@@ -17,6 +17,7 @@ import { InfrastructureService } from '../../infrastructure/infrastructure.servi
 import { bounded } from '../../infrastructure/dependency.js';
 import { ConversionProcessingService } from './conversion-processing.service.js';
 import { DEMO_MODE } from './conversion-policy.js';
+import { bootstrapStage } from '../../infrastructure/bootstrap-stage.js';
 
 @Injectable()
 export class ConversionWorker implements OnApplicationBootstrap, BeforeApplicationShutdown {
@@ -46,35 +47,41 @@ export class ConversionWorker implements OnApplicationBootstrap, BeforeApplicati
     );
   }
   async onApplicationBootstrap() {
-    if ((await this.infrastructure.readiness()).status !== 'ok')
-      throw new Error('Worker infrastructure not ready.');
+    await bootstrapStage('conversion.infrastructure-ready', async () => {
+      if ((await this.infrastructure.readiness()).status !== 'ok')
+        throw new Error('Worker infrastructure not ready.');
+    });
     try {
-      await this.processing.check();
-      await bounded(this.connection.connect(), this.config.INFRA_TIMEOUT_MS);
-      this.worker = new Worker<{ conversionId: string }>(
-        CONVERSION_QUEUE,
-        async (job) => {
-          if (typeof job.data.conversionId === 'string')
-            await this.processing.process(job.data.conversionId);
-        },
-        {
-          connection: this.connection,
-          prefix: `${this.config.REDIS_NAMESPACE}:queue`,
-          concurrency: 1,
-          lockDuration: 120_000,
-          maxStalledCount: 1,
-        },
+      await bootstrapStage('conversion.engine', () => this.processing.check());
+      await bootstrapStage('conversion.redis', () =>
+        bounded(this.connection.connect(), this.config.INFRA_TIMEOUT_MS),
       );
-      this.worker.on('error', () =>
-        Logger.warn('Conversion worker unavailable.', 'ConversionWorker'),
-      );
-      this.worker.on('failed', () =>
-        Logger.warn('Conversion delivery failed.', 'ConversionWorker'),
-      );
-      this.worker.on('stalled', () =>
-        Logger.warn('Conversion delivery stalled.', 'ConversionWorker'),
-      );
-      await bounded(this.worker.waitUntilReady(), this.config.INFRA_TIMEOUT_MS);
+      await bootstrapStage('conversion.queue-ready', async () => {
+        this.worker = new Worker<{ conversionId: string }>(
+          CONVERSION_QUEUE,
+          async (job) => {
+            if (typeof job.data.conversionId === 'string')
+              await this.processing.process(job.data.conversionId);
+          },
+          {
+            connection: this.connection,
+            prefix: `${this.config.REDIS_NAMESPACE}:queue`,
+            concurrency: 1,
+            lockDuration: 120_000,
+            maxStalledCount: 1,
+          },
+        );
+        this.worker.on('error', () =>
+          Logger.warn('Conversion worker unavailable.', 'ConversionWorker'),
+        );
+        this.worker.on('failed', () =>
+          Logger.warn('Conversion delivery failed.', 'ConversionWorker'),
+        );
+        this.worker.on('stalled', () =>
+          Logger.warn('Conversion delivery stalled.', 'ConversionWorker'),
+        );
+        await bounded(this.worker.waitUntilReady(), this.config.INFRA_TIMEOUT_MS);
+      });
       await this.tick();
     } catch {
       await this.beforeApplicationShutdown();
