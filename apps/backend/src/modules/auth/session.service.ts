@@ -1,7 +1,10 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import type { Request, Response, RequestHandler } from 'express';
 import session from 'express-session';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { chmod, mkdtemp, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { User } from '../../generated/prisma/client.js';
 import { RedisService } from '../../infrastructure/redis/redis.service.js';
 import {
@@ -34,9 +37,11 @@ declare module 'express-session' {
 export type AuthRequest = Request & { authUser?: User };
 
 @Injectable()
-export class SessionService {
+export class SessionService implements OnApplicationShutdown {
   private readonly logger = new Logger(SessionService.name);
   private reportedInsecureBootstrap = false;
+  private peerDiagnosticDirectory: string | undefined;
+  private peerDiagnosticWrite: Promise<void> | undefined;
   readonly middleware: RequestHandler;
   readonly cookieName: string;
   readonly secure: boolean;
@@ -122,7 +127,7 @@ export class SessionService {
   async csrf(request: Request) {
     request.session.csrfToken ??= randomBytes(32).toString('base64url');
     await this.save(request);
-    // Temporary deployment diagnostic: once per process, with no request values or secrets.
+    // Temporary deployment diagnostic: public warning has only fixed status and booleans.
     if (this.secure && !request.secure && !this.reportedInsecureBootstrap) {
       this.reportedInsecureBootstrap = true;
       const trust: unknown = request.app.get('trust proxy fn');
@@ -132,6 +137,10 @@ export class SessionService {
           : () => false;
       const peer = request.socket.remoteAddress;
       const forwarded = request.get('X-Forwarded-Proto');
+      if (peer) {
+        this.peerDiagnosticWrite = this.capturePeer(peer);
+        await this.peerDiagnosticWrite;
+      }
       this.logger.warn({
         status: 'SESSION_SECURE_COOKIE_BLOCKED',
         secureCookieRequired: this.secure,
@@ -144,6 +153,32 @@ export class SessionService {
       });
     }
     return { csrfToken: request.session.csrfToken };
+  }
+  private async capturePeer(remoteAddress: string) {
+    try {
+      // Private, ephemeral evidence only. Never return this path/data or include it in logs.
+      const directory = await mkdtemp(join(tmpdir(), `flux-csrf-peer-${process.pid}-`));
+      this.peerDiagnosticDirectory = directory;
+      await chmod(directory, 0o700);
+      await writeFile(
+        join(directory, 'peer.json'),
+        JSON.stringify({
+          pid: process.pid,
+          capturedAt: new Date().toISOString(),
+          remoteAddress,
+        }),
+        { mode: 0o600, flag: 'wx' },
+      );
+    } catch {
+      // Optional diagnostics must not affect authentication or reveal filesystem errors.
+    }
+  }
+  async onApplicationShutdown() {
+    await this.peerDiagnosticWrite;
+    if (this.peerDiagnosticDirectory) {
+      await unlink(join(this.peerDiagnosticDirectory, 'peer.json')).catch(() => undefined);
+      await rmdir(this.peerDiagnosticDirectory).catch(() => undefined);
+    }
   }
   async login(request: Request, user: User): Promise<SessionDto> {
     await new Promise<void>((resolve, reject) =>
