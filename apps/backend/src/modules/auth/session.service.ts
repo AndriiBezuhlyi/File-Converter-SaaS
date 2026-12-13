@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Request, Response, RequestHandler } from 'express';
 import session from 'express-session';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -35,6 +35,8 @@ export type AuthRequest = Request & { authUser?: User };
 
 @Injectable()
 export class SessionService {
+  private readonly logger = new Logger(SessionService.name);
+  private reportedInsecureBootstrap = false;
   readonly middleware: RequestHandler;
   readonly cookieName: string;
   readonly secure: boolean;
@@ -120,6 +122,27 @@ export class SessionService {
   async csrf(request: Request) {
     request.session.csrfToken ??= randomBytes(32).toString('base64url');
     await this.save(request);
+    // Temporary deployment diagnostic: once per process, with no request values or secrets.
+    if (this.secure && !request.secure && !this.reportedInsecureBootstrap) {
+      this.reportedInsecureBootstrap = true;
+      const trust: unknown = request.app.get('trust proxy fn');
+      const trustsPeer =
+        typeof trust === 'function'
+          ? (trust as (address: string, index: number) => boolean)
+          : () => false;
+      const peer = request.socket.remoteAddress;
+      const forwarded = request.get('X-Forwarded-Proto');
+      this.logger.warn({
+        status: 'SESSION_SECURE_COOKIE_BLOCKED',
+        secureCookieRequired: this.secure,
+        requestSecure: request.secure,
+        protocolHttps: request.protocol === 'https',
+        proxyTrustConfigured: request.app.get('trust proxy') !== false,
+        peerTrusted: Boolean(peer && trustsPeer(peer, 0)),
+        forwardedProtoPresent: forwarded !== undefined,
+        forwardedProtoHttps: forwarded?.split(',')[0]?.trim() === 'https',
+      });
+    }
     return { csrfToken: request.session.csrfToken };
   }
   async login(request: Request, user: User): Promise<SessionDto> {
