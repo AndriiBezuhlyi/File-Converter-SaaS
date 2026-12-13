@@ -14,6 +14,7 @@ const HOUR = 3_600_000;
 @Injectable()
 export class CleanupService {
   private stopping = false;
+  private nextOrphanScanAt = 0;
   stop() {
     this.stopping = true;
   }
@@ -41,7 +42,11 @@ export class CleanupService {
     try {
       await this.schedule(token);
       await this.deletions(token);
-      if (await this.renew(token)) await this.orphans(token);
+      if (Date.now() >= this.nextOrphanScanAt && (await this.renew(token))) {
+        // Bound failed scans as well as successful pages; retain the durable cursor on failure.
+        this.nextOrphanScanAt = Date.now() + this.config.ORPHAN_SCAN_INTERVAL_MS;
+        await this.orphans(token);
+      }
     } finally {
       await this.database.client.backgroundTask.updateMany({
         where: { deduplicationKey: 'cleanup:sweep', leaseToken: token },

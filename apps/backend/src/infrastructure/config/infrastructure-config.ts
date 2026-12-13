@@ -61,6 +61,25 @@ const schema = z
     SMTP_REQUIRE_TLS: boolean.default(true),
     INFRA_TIMEOUT_MS: milliseconds.default(5_000),
     HEALTH_CHECK_INTERVAL_MS: milliseconds.default(5_000),
+    STORAGE_CHECK_INTERVAL_MS: z.coerce
+      .number()
+      .int()
+      .min(60_000)
+      .max(86_400_000)
+      .default(1_800_000),
+    STORAGE_FAILURE_BACKOFF_MS: z.coerce
+      .number()
+      .int()
+      .min(60_000)
+      .max(86_400_000)
+      .default(1_800_000),
+    STORAGE_FAILURE_BACKOFF_MAX_MS: z.coerce
+      .number()
+      .int()
+      .min(60_000)
+      .max(86_400_000)
+      .default(21_600_000),
+    ORPHAN_SCAN_INTERVAL_MS: z.coerce.number().int().min(60_000).max(86_400_000).default(3_600_000),
     SHUTDOWN_TIMEOUT_MS: milliseconds.default(20_000),
     WORKER_TEMP_DIR: z.string().refine(isAbsolute).default(join(tmpdir(), 'converter')),
   })
@@ -68,6 +87,8 @@ const schema = z
     const issue = (key: keyof typeof value) =>
       context.addIssue({ code: 'custom', path: [key], message: 'Invalid configuration.' });
     if (Boolean(value.SMTP_USER) !== Boolean(value.SMTP_PASSWORD)) issue('SMTP_PASSWORD');
+    if (value.STORAGE_FAILURE_BACKOFF_MAX_MS < value.STORAGE_FAILURE_BACKOFF_MS)
+      issue('STORAGE_FAILURE_BACKOFF_MAX_MS');
     if (value.NODE_ENV === 'production') {
       if (!value.S3_ENDPOINT.startsWith('https:')) issue('S3_ENDPOINT');
       if (!value.SMTP_SECURE && !value.SMTP_REQUIRE_TLS) issue('SMTP_REQUIRE_TLS');

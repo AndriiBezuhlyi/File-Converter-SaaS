@@ -12,7 +12,10 @@ import {
   type InfrastructureEnvironment,
 } from '../../infrastructure/config/infrastructure-config.js';
 import { DatabaseService } from '../../infrastructure/database/database.service.js';
-import { InfrastructureService } from '../../infrastructure/infrastructure.service.js';
+import {
+  InfrastructureService,
+  storageOnlyUnavailable,
+} from '../../infrastructure/infrastructure.service.js';
 import { bounded } from '../../infrastructure/dependency.js';
 import { NotificationDeliveryService } from './notification-delivery.service.js';
 import { bootstrapStage } from '../../infrastructure/bootstrap-stage.js';
@@ -47,9 +50,10 @@ export class NotificationWorker implements OnApplicationBootstrap, BeforeApplica
     );
   }
   async onApplicationBootstrap() {
-    // Dependency module hooks run first. Never consume while shared infrastructure is unready.
+    // Email delivery does not require S3; all of its own dependencies must still be ready.
     await bootstrapStage('notification.infrastructure-ready', async () => {
-      if ((await this.infrastructure.readiness()).status !== 'ok')
+      const readiness = await this.infrastructure.readiness();
+      if (readiness.status !== 'ok' && !storageOnlyUnavailable(readiness))
         throw new Error('Notification infrastructure is not ready.');
     });
     try {

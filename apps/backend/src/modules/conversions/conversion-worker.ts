@@ -13,7 +13,10 @@ import {
 } from '../../infrastructure/config/infrastructure-config.js';
 import { DatabaseService } from '../../infrastructure/database/database.service.js';
 import { QueueService, CONVERSION_QUEUE } from '../../infrastructure/queue/queue.service.js';
-import { InfrastructureService } from '../../infrastructure/infrastructure.service.js';
+import {
+  InfrastructureService,
+  storageOnlyUnavailable,
+} from '../../infrastructure/infrastructure.service.js';
 import { bounded } from '../../infrastructure/dependency.js';
 import { ConversionProcessingService } from './conversion-processing.service.js';
 import { DEMO_MODE } from './conversion-policy.js';
@@ -24,9 +27,10 @@ export class ConversionWorker implements OnApplicationBootstrap, BeforeApplicati
   private readonly connection;
   private worker?: Worker<{ conversionId: string }>;
   private timer?: ReturnType<typeof setTimeout>;
-  private pending?: Promise<void>;
+  private pending: Promise<void> | undefined;
   private stopping = false;
   private healthy = false;
+  private consumerPaused = false;
   constructor(
     @Inject(INFRA_CONFIG) private readonly config: InfrastructureEnvironment,
     private readonly database: DatabaseService,
@@ -47,15 +51,29 @@ export class ConversionWorker implements OnApplicationBootstrap, BeforeApplicati
     );
   }
   async onApplicationBootstrap() {
+    if (this.stopping) return;
+    const readiness = await this.infrastructure.readiness();
+    if (this.stopping) return;
+    if (storageOnlyUnavailable(readiness)) {
+      this.timer = setTimeout(() => {
+        this.pending = this.onApplicationBootstrap();
+        void this.pending.catch(() =>
+          Logger.warn('Conversion startup unavailable.', 'ConversionWorker'),
+        );
+      }, this.config.HEALTH_CHECK_INTERVAL_MS);
+      return;
+    }
     await bootstrapStage('conversion.infrastructure-ready', async () => {
       if ((await this.infrastructure.readiness()).status !== 'ok')
         throw new Error('Worker infrastructure not ready.');
     });
     try {
       await bootstrapStage('conversion.engine', () => this.processing.check());
+      if (this.stopping) return;
       await bootstrapStage('conversion.redis', () =>
         bounded(this.connection.connect(), this.config.INFRA_TIMEOUT_MS),
       );
+      if (this.stopping) return;
       await bootstrapStage('conversion.queue-ready', async () => {
         this.worker = new Worker<{ conversionId: string }>(
           CONVERSION_QUEUE,
@@ -84,6 +102,7 @@ export class ConversionWorker implements OnApplicationBootstrap, BeforeApplicati
       });
       await this.tick();
     } catch {
+      this.pending = undefined;
       await this.beforeApplicationShutdown();
       throw new Error('Conversion worker startup failed.');
     }
@@ -93,7 +112,7 @@ export class ConversionWorker implements OnApplicationBootstrap, BeforeApplicati
     this.pending = this.dispatch();
     try {
       await this.pending;
-      this.healthy = true;
+      this.healthy = !this.consumerPaused;
     } catch {
       this.healthy = false;
       Logger.warn('Conversion reconciliation unavailable.', 'ConversionWorker');
@@ -108,6 +127,17 @@ export class ConversionWorker implements OnApplicationBootstrap, BeforeApplicati
     }
   }
   private async dispatch() {
+    if ((await this.infrastructure.readiness()).status !== 'ok') {
+      if (!this.consumerPaused) {
+        await this.worker!.pause(true);
+        this.consumerPaused = true;
+      }
+      return;
+    }
+    if (this.consumerPaused) {
+      await this.worker!.resume();
+      this.consumerPaused = false;
+    }
     const expired = await this.database.client.conversion.findMany({
       where: { status: 'processing', leaseExpiresAt: { lte: new Date() } },
       orderBy: [{ leaseExpiresAt: 'asc' }, { id: 'asc' }],

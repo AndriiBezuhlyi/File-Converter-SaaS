@@ -1,4 +1,5 @@
 export interface InfrastructureDependency {
+  readonly recoverableStartup?: boolean;
   start(): Promise<void>;
   check(): Promise<void>;
   stop(): Promise<void> | void;

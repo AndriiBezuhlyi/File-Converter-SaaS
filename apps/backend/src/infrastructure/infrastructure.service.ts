@@ -19,6 +19,16 @@ export interface Readiness {
   dependencies: Record<string, 'up' | 'down'>;
 }
 
+export function storageOnlyUnavailable(result: Readiness): boolean {
+  return (
+    result.status === 'unavailable' &&
+    result.dependencies?.storage === 'down' &&
+    Object.entries(result.dependencies).every(
+      ([name, state]) => name === 'storage' || state === 'up',
+    )
+  );
+}
+
 @Injectable()
 export class InfrastructureService
   implements OnApplicationBootstrap, BeforeApplicationShutdown, OnApplicationShutdown
@@ -57,7 +67,14 @@ export class InfrastructureService
     results.forEach((result, index) =>
       logBootstrapStage(stages[index]!, result.status === 'fulfilled'),
     );
-    if (results.some((result) => result.status === 'rejected')) {
+    // Recoverable external outages retain their failed readiness state without killing the API.
+    if (
+      results.some(
+        (result, index) =>
+          result.status === 'rejected' &&
+          !Object.values(this.dependencies)[index]!.recoverableStartup,
+      )
+    ) {
       await this.onApplicationShutdown();
       throw new Error(
         'Infrastructure startup failed. Check service availability and configuration.',
