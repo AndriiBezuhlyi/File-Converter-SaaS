@@ -8,6 +8,7 @@ import {
   type NotificationConfig,
 } from '../../notifications/notification-config.js';
 import { GuestCredentialsService } from './guest-credentials.service.js';
+import { trustedClientIp } from '../authenticated-proxy.js';
 
 @Injectable()
 export class GuestBoundaryGuard implements CanActivate {
@@ -22,7 +23,7 @@ export class GuestBoundaryGuard implements CanActivate {
     const response = context.switchToHttp().getResponse<Response>();
     if (request.headers['x-api-key'] !== undefined)
       throw new AuthError(401, 'AUTH_REQUIRED', 'API keys cannot bootstrap guest access.');
-    const ip = request.ip ?? request.socket.remoteAddress ?? 'unknown';
+    const ip = trustedClientIp(request);
     await this.rates.check('guest-bootstrap', ip, 30, 60_000, response);
     if (request.get('Origin') !== this.config.APP_ORIGIN)
       throw new AuthError(403, 'ORIGIN_FORBIDDEN', 'Request origin is not allowed.');

@@ -15,6 +15,7 @@ import {
 import { AuthError, unavailable } from './auth-error.js';
 import { SessionService, type AuthRequest } from './session.service.js';
 import { RateLimitService } from './rate-limit.service.js';
+import { trustedClientIp } from './authenticated-proxy.js';
 
 export type Policy =
   'public' | 'login' | 'link' | 'token' | 'csrf' | 'account' | 'sensitive' | 'registration-status';
@@ -49,7 +50,7 @@ export class AuthBoundaryGuard implements CanActivate {
     const policy = this.reflector.get<Policy>('authPolicy', context.getHandler()) ?? 'public';
     if (request.headers['x-api-key'] !== undefined)
       throw new AuthError(401, 'AUTH_REQUIRED', 'This operation requires a first-party session.');
-    const ip = request.ip ?? request.socket.remoteAddress ?? 'unknown';
+    const ip = trustedClientIp(request);
     await this.rates.check('global', ip, 120, 60_000, response);
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
       if (request.get('Origin') !== this.config.APP_ORIGIN)

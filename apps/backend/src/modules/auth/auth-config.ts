@@ -3,8 +3,11 @@ import { ConfigService } from '@nestjs/config';
 import { isIP } from 'node:net';
 import { z } from 'zod';
 import { RuntimeConfigModule } from '../../infrastructure/config/runtime-config.module.js';
+import { proxySecretPattern } from '../../common/proxy-metadata.js';
 
 const schema = z.object({
+  AUTH_PROXY_MODE: z.enum(['trusted-proxies', 'authenticated-vercel']).optional(),
+  FLUX_PROXY_SECRET: z.string().optional(),
   SESSION_SECRET: z.string().regex(/^[a-fA-F0-9]{64}$/),
   AUTH_TRUSTED_PROXIES: z
     .string()
@@ -40,7 +43,16 @@ export function validateAuthConfig(input: Record<string, unknown>): AuthConfig {
       'Invalid authentication configuration: ' +
         [...new Set(result.error.issues.map((issue) => issue.path.join('.')))].join(', '),
     );
-  return result.data;
+  const config = result.data;
+  if (
+    (input.NODE_ENV === 'production' && !config.AUTH_PROXY_MODE) ||
+    (config.AUTH_PROXY_MODE === 'authenticated-vercel' &&
+      (!proxySecretPattern.test(config.FLUX_PROXY_SECRET ?? '') ||
+        config.FLUX_PROXY_SECRET === config.SESSION_SECRET.toLowerCase() ||
+        config.AUTH_TRUSTED_PROXIES.length > 0))
+  )
+    throw new Error('Invalid authenticated proxy configuration.');
+  return config;
 }
 @Module({
   imports: [RuntimeConfigModule],
@@ -51,7 +63,10 @@ export function validateAuthConfig(input: Record<string, unknown>): AuthConfig {
       useFactory: (config: ConfigService) =>
         validateAuthConfig(
           Object.fromEntries(
-            Object.keys(schema.shape).map((key) => [key, config.get<unknown>(key)]),
+            [...Object.keys(schema.shape), 'NODE_ENV'].map((key) => [
+              key,
+              config.get<unknown>(key),
+            ]),
           ),
         ),
     },

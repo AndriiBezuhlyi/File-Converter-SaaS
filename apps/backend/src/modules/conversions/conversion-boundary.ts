@@ -11,6 +11,7 @@ import { AuthError } from '../auth/auth-error.js';
 import { AuthSessionMiddleware } from '../auth/auth-boundary.js';
 import { SessionService } from '../auth/session.service.js';
 import { RateLimitService } from '../auth/rate-limit.service.js';
+import { trustedClientIp } from '../auth/authenticated-proxy.js';
 import { GuestCredentialsService } from '../auth/guest/guest-credentials.service.js';
 import type { GuestPrincipal } from '../auth/guest/guest.types.js';
 import { PRIVATE_DEMO, privateDemoUserAllowed } from './private-demo.js';
@@ -50,7 +51,7 @@ export class ConversionBoundaryGuard implements CanActivate {
     const submitting = !['GET', 'HEAD', 'OPTIONS'].includes(request.method);
     await this.rates.check(
       submitting ? 'conversion:upload:ip' : 'conversion:poll:ip',
-      request.ip ?? request.socket.remoteAddress ?? 'unknown',
+      trustedClientIp(request),
       submitting ? 20 : 120,
       60_000,
       response,

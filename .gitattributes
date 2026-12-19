@@ -1,3 +1,6 @@
 *.pdf binary
 infra/security/*.apparmor text eol=lf
 scripts/ci-sandbox-release-gate.sh text eol=lf
+
+# Keep generated contract bytes identical across Windows and Linux checkouts.
+packages/contracts/src/generated/*.d.ts text eol=lf
