@@ -1,1 +1,4 @@
 *.pdf binary
+
+# Keep generated contract bytes identical across Windows and Linux checkouts.
+packages/contracts/src/generated/*.d.ts text eol=lf

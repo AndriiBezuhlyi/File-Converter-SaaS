@@ -4,10 +4,11 @@
   "installCommand": "npm install --prefix .cache/tools/npm --no-save --ignore-scripts --no-audit --no-fund npm@11.21.1 && node .cache/tools/npm/node_modules/npm/bin/npm-cli.js ci --include=dev --no-audit --no-fund",
   "buildCommand": "node .cache/tools/npm/node_modules/npm/bin/npm-cli.js run build --workspace=@converter/web",
   "outputDirectory": "apps/web/dist",
+  "functions": { "api/proxy.ts": { "maxDuration": 60, "supportsCancellation": true } },
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://p01--flux-api--8vs9dyfcm2ft.code.run/api/:path*"
+      "destination": "/api/proxy"
     },
     { "source": "/:path*", "destination": "/index.html" }
   ],

@@ -14,6 +14,8 @@
     "packages/*"
   ],
   "scripts": {
+    "test:proxy": "tsc -p tsconfig.proxy.json && node --test --test-isolation=none .cache/proxy-build/server/*.test.js",
+    "test:proxy:integration": "tsc -p tsconfig.proxy.json && node --test tests/proxy/authenticated-release.integration.mjs",
     "dev:web": "npm run dev --workspace=@converter/web",
     "dev:api": "npm run dev:api --workspace=@converter/backend",
     "dev:worker": "npm run dev:worker --workspace=@converter/backend",
