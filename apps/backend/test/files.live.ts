@@ -538,35 +538,85 @@ describe('saved files, retention and repeatable cleanup with real PostgreSQL and
       items: [{ key: objectKey, modifiedAt: new Date(Date.now() - 7_200_000) }],
       cursor: undefined,
     });
-    await sweepNow();
-    await cleanup.deletions();
-    expect(servers.objects.has(objectKey)).toBe(false);
-    await sweepNow();
-    await cleanup.deletions();
-    const calls = list.mock.calls.length;
-    await db.client.backgroundTask.update({
-      where: { deduplicationKey: 'cleanup:sweep' },
-      data: {
-        availableAt: new Date(0),
-        leaseToken: randomUUID(),
-        leaseExpiresAt: new Date(Date.now() + 60_000),
-      },
-    });
-    const scratch = join(directory, 'attempt-abandoned');
-    const active = join(directory, 'attempt-active');
-    const unrelated = join(directory, 'unrelated');
-    for (const path of [scratch, active, unrelated]) await mkdir(path);
-    await utimes(scratch, new Date(0), new Date(0));
-    await utimes(unrelated, new Date(0), new Date(0));
-    await cleanup.sweep();
-    expect(list.mock.calls).toHaveLength(calls);
-    await expect(stat(scratch)).rejects.toMatchObject({ code: 'ENOENT' });
-    expect((await stat(active)).isDirectory()).toBe(true);
-    expect((await stat(unrelated)).isDirectory()).toBe(true);
-    await db.client.backgroundTask.update({
-      where: { deduplicationKey: 'cleanup:sweep' },
-      data: { leaseToken: null, leaseExpiresAt: null },
-    });
-    list.mockResolvedValue({ items: [], cursor: undefined });
+    // Earlier cases must not control this worker's orphan scan deadline.
+    const config = app.get<ReturnType<typeof validateInfrastructureEnvironment>>(INFRA_CONFIG);
+    const orphanCleanup = new CleanupService(db, storage, config);
+    let now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    const due = async () => {
+      await db.client.backgroundTask.update({
+        where: { deduplicationKey: 'cleanup:sweep' },
+        data: { availableAt: new Date(0) },
+      });
+    };
+    try {
+      await due();
+      await orphanCleanup.sweep();
+      await orphanCleanup.deletions();
+      expect(servers.objects.has(objectKey)).toBe(false);
+      expect(list).toHaveBeenCalledTimes(1);
+      const released = await db.client.backgroundTask.findUniqueOrThrow({
+        where: { deduplicationKey: 'cleanup:sweep' },
+      });
+      expect(released.leaseToken).toBeNull();
+      expect(released.leaseExpiresAt).toBeNull();
+      expect(released.availableAt.getTime()).toBe(now + 30_000);
+      // The durable schedule independently prevents an immediate sweep.
+      await orphanCleanup.sweep();
+      expect(list).toHaveBeenCalledTimes(1);
+      now += config.ORPHAN_SCAN_INTERVAL_MS - 1;
+      await due();
+      await orphanCleanup.sweep();
+      expect(list).toHaveBeenCalledTimes(1);
+      now += 1;
+      // The scan is now due in memory, but the DB schedule still blocks the sweep.
+      await orphanCleanup.sweep();
+      expect(list).toHaveBeenCalledTimes(1);
+      await due();
+      await orphanCleanup.sweep();
+      await orphanCleanup.deletions();
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(servers.objects.has(objectKey)).toBe(false);
+      const calls = list.mock.calls.length;
+      now += config.ORPHAN_SCAN_INTERVAL_MS;
+      const leaseToken = randomUUID();
+      const leaseExpiresAt = new Date(new Date().getTime() + 60_000);
+      await db.client.backgroundTask.update({
+        where: { deduplicationKey: 'cleanup:sweep' },
+        data: {
+          availableAt: new Date(0),
+          leaseToken,
+          leaseExpiresAt,
+        },
+      });
+      const scratch = join(directory, 'attempt-abandoned');
+      const active = join(directory, 'attempt-active');
+      const unrelated = join(directory, 'unrelated');
+      for (const path of [scratch, active, unrelated]) await mkdir(path);
+      await utimes(active, new Date(now), new Date(now));
+      await utimes(scratch, new Date(0), new Date(0));
+      await utimes(unrelated, new Date(0), new Date(0));
+      await orphanCleanup.sweep();
+      expect(list.mock.calls).toHaveLength(calls);
+      await expect(stat(scratch)).rejects.toMatchObject({ code: 'ENOENT' });
+      expect((await stat(active)).isDirectory()).toBe(true);
+      expect((await stat(unrelated)).isDirectory()).toBe(true);
+      const held = await db.client.backgroundTask.findUniqueOrThrow({
+        where: { deduplicationKey: 'cleanup:sweep' },
+      });
+      expect(held.leaseToken).toBe(leaseToken);
+      expect(held.leaseExpiresAt).toEqual(leaseExpiresAt);
+      await db.client.backgroundTask.update({
+        where: { deduplicationKey: 'cleanup:sweep' },
+        data: { leaseExpiresAt: new Date(0) },
+      });
+      await orphanCleanup.sweep();
+      expect(list).toHaveBeenCalledTimes(calls + 1);
+      await orphanCleanup.deletions();
+      expect(servers.objects.has(objectKey)).toBe(false);
+    } finally {
+      clock.mockRestore();
+      list.mockResolvedValue({ items: [], cursor: undefined });
+    }
   });
 });
