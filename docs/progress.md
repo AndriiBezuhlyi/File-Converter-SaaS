@@ -4,6 +4,22 @@ Entries are ordered from newest to oldest. Each entry uses the same structure: c
 
 Historical entries describe the implementation and verification available at the time, including limitations that later work may have resolved. See [the implementation plan](implementation-plan.md) for plan markers. Item 8 is complete following frontend integration and automated/live verification; Item 17 has not started.
 
+## 2026-12-20 — Phase 7E: local download integrity and account verification
+
+### Changes and decision
+
+- Continued frontend release `f8adf24` with local-only download integrity changes. Conversion and saved-file gateways read fresh authorized metadata, require positive safe-integer resource byte counts, and compare the completed Blob size before allowing browser file creation. Missing/invalid metadata, HTTP 200 truncation, empty and oversized bodies fail closed. Ukrainian feedback permits manual GET-only retry without another conversion, guest issuance or quota reservation. No visual redesign, dependency, backend contract or production-source change was introduced.
+- Kept proxy source and its bounded 55-second deadline unchanged. The local direct/core/Node HTTP bridge comparisons propagate abort promptly and expose body failure on timeout after committed headers. Native fetch decodes a 29-byte gzip response to 1,024 resource bytes; blindly forwarding the compressed length/encoding would be incorrect. The responsible intermediary in the Phase 7D delayed-abort/normal-EOF result remains unidentified.
+- Added an account lifecycle harness outside deployable code using real controllers/validation, registration, password matching, email-token verification, session regeneration/CSRF renewal, discovery, file authorization, logout and replay rejection. No account principal is injected. Email uses a synthetic encrypted outbox; database/transaction and Redis/Lua adapters remain synthetic because the local Docker engine was unavailable.
+- Under the owner's explicit narrow exception, updated only the two outdated download fixtures in `conversion-http-gateway.test.ts`: matching success Blob/metadata byte counts, and valid metadata preceding the existing download HTTP 410 response. All existing assertions were retained; unrelated existing tests were untouched.
+
+### Verification and limitations
+
+- Frontend **282/282** across 56 files; the **37** new download-integrity regressions also passed after final test-cleanup refinements. Proxy unit **9/9**, cross-release integration **5/5**, fixture/query/cancellation/comparison/account suites **25/25**, and separate fixture CLI lifecycle **1/1** passed. Lint including six configuration tests, typecheck, contracts check and production frontend build passed.
+- Chrome DevTools reproduced a 21-byte Blob being saved and reported successful against 42-byte metadata before implementation. Both conversion and saved-file views then rejected that response before object-URL/file-save creation, displayed the Ukrainian integrity error, and allowed a successful 42-byte manual retry using only GETs. Browser fixtures/listeners were stopped and archived outside Git; test-only credentials were removed.
+- Positive byte counts are required by the existing converted-resource/storage contract; zero-byte outputs were already unsupported. The check compares decoded resource bytes independently of HTTP transfer framing and makes no extra full-buffer copy. It does not detect same-length corruption. Resource downloads add one metadata GET; authorization is still enforced on both reads.
+- No hosted Phase 7E comparison, real PostgreSQL/Redis acceptance, real email, worker change, commit, push or deployment was performed. Later separately authorized tests must verify the actual Axios/UI download rejection through hosted gateways, isolate intermediary cancellation behavior, and exercise the real database/Redis account lifecycle. Production remains unchanged; inherited formatting findings in unrelated files were not reformatted.
+
 ## 2026-11-15 — Final QA review: rename placement and E2E races
 
 ### Changes and decision

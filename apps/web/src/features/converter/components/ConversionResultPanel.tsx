@@ -11,6 +11,7 @@ import {
 import { formatFileSize } from '../lib/file-selection';
 import { TRUSTED_SAMPLES_MODE } from '../lib/trusted-samples';
 import { saveDownload } from '../../../shared/lib/save-download';
+import { downloadIntegrityMessage } from '../../../shared/lib/download-integrity';
 import styles from './ConversionWorkspace.module.scss';
 
 const dateFormat = new Intl.DateTimeFormat('uk-UA', {
@@ -69,7 +70,9 @@ export function ConversionResultPanel({
     },
   });
   const denied =
-    download.error instanceof ConversionRequestError && download.error.kind !== 'network';
+    download.error instanceof ConversionRequestError &&
+    download.error.kind !== 'network' &&
+    download.error.kind !== 'integrity';
   const unavailable = isResultExpired(result, now) || denied;
   const expiryLabel =
     deadline && Number.isFinite(Date.parse(deadline))
@@ -100,8 +103,9 @@ export function ConversionResultPanel({
       ) : null}
       {download.isError && !denied ? (
         <p role="alert" className={styles.danger}>
-          Не вдалося завантажити результат. Конвертація завершена; спробуйте завантажити файл ще
-          раз.
+          {download.error instanceof ConversionRequestError && download.error.kind === 'integrity'
+            ? downloadIntegrityMessage
+            : 'Не вдалося завантажити результат. Конвертація завершена; спробуйте завантажити файл ще раз.'}
         </p>
       ) : null}
       {download.isSuccess ? (

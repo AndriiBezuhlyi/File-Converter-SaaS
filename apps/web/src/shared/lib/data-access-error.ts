@@ -1,3 +1,5 @@
+import { downloadIntegrityMessage } from './download-integrity';
+
 export class DataAccessError extends Error {
   constructor(
     readonly kind:
@@ -8,6 +10,7 @@ export class DataAccessError extends Error {
       | 'confirmation'
       | 'password-policy'
       | 'rate-limited'
+      | 'download-integrity'
       | 'rejected',
   ) {
     super('The requested operation could not be completed.');
@@ -17,6 +20,7 @@ export class DataAccessError extends Error {
 export function dataErrorMessage(cause: unknown): string {
   const kind = cause instanceof DataAccessError ? cause.kind : 'rejected';
   return {
+    'download-integrity': downloadIntegrityMessage,
     network: 'Не вдалося отримати відповідь. Перевірте з’єднання та спробуйте ще раз.',
     unauthorized: 'Сесію завершено. Увійдіть до акаунту ще раз.',
     'not-found': 'Дані більше недоступні. Оновіть сторінку.',

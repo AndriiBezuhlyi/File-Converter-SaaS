@@ -1,6 +1,6 @@
 # Authenticated proxy split release
 
-This procedure prepares a release; it does not authorize commits, pushes, hosted previews, production configuration or deployment. Local candidates are uncommitted and must be reviewed before publication.
+This procedure prepares a release; it does not authorize commits, pushes, hosted previews, production configuration or deployment. The published frontend baseline is `f8adf24`; Phase 7E download-integrity changes remain local and uncommitted and require review before publication.
 
 ## Sources and platform targets
 
@@ -10,7 +10,7 @@ This procedure prepares a release; it does not authorize commits, pushes, hosted
 | Northflank API          | `release/authenticated-northflank-api` | `7dc0538beb201070d123da10d87c20d7f604c83c` | Current deployed API plus the authenticated boundary and trusted client-IP resolver |
 | Northflank worker       | Keep current deployment                | `afd5f27`                                  | No branch, image, environment or deployment change                                  |
 
-Remote `origin/main` was fetched and verified at `ff39d6c`, the merge of PR #12. Its tree equals `deploy/vercel-trusted-samples` at `1f6c3e5`. Local `main` remains divergent and must not be used as the release base. No frontend source under `apps/web` is changed in either candidate. The API candidate deliberately retains Northflank trusted-samples, storage recovery and diagnostics absent from production main. Do not merge either complete branch into the other.
+Remote `origin/main` was fetched and verified at `ff39d6c`, the merge of PR #12. Its tree equals `deploy/vercel-trusted-samples` at `1f6c3e5`. Local `main` remains divergent and must not be used as the release base. The original split release did not change `apps/web`; local Phase 7E adds frontend download integrity without changing backend release source. The API candidate deliberately retains Northflank trusted-samples, storage recovery and diagnostics absent from production main. Do not merge either complete branch into the other.
 
 ## Files for the subsequent reviewed commits
 
@@ -123,6 +123,51 @@ the response was flushed to its local transport, not that the browser received i
 browser byte count. Larger initial chunks and bounded pulses reduce buffering uncertainty but
 do not establish cancellation success. Production cancellation remains unverified until the
 separately approved hosted test supplies this evidence.
+
+## Local download integrity and account verification — Phase 7E
+
+Conversion and saved-file gateways now fetch fresh authorized metadata through their existing
+status/details GET endpoints before downloading. Every resource download supplies a positive
+safe-integer `sizeBytes` to the shared transport; invalid/missing metadata fails closed. The
+transport compares the decoded Blob size exactly before returning it to the UI. Partial, empty,
+and oversized responses cannot reach object-URL/file-save creation or success feedback. Ukrainian
+integrity feedback leaves manual retry available; it repeats only metadata/download GETs with
+the existing credentials, never guest issuance or conversion submission. No new dependency or
+backend HTTP contract is introduced. Generic transport callers without a resource metadata
+contract retain their existing nonempty-Blob semantics; both application resource gateways
+require validated metadata. The browser's current Axios timeout remains 30 seconds.
+
+The expected count comes from application resource metadata, not HTTP Content-Length. Backend
+processing persists output byte length, storage rejects nonpositive/unsafe sizes, and status,
+file-details and download controllers expose the same stored size. Zero-byte converted results
+are not supported by the existing contract. HTTP compression/transfer framing can make wire
+length differ from decoded resource bytes. The local native-fetch gzip comparison confirms
+that the proxy must not blindly forward compressed Content-Length/Content-Encoding; see the
+[Undici discussion](https://github.com/nodejs/undici/issues/2514). The check uses Blob.size without
+an extra full-buffer copy. It detects size mismatch, not same-length content corruption.
+
+Proxy source and its 55-second deadline remain unchanged. Review of reader cancellation,
+backpressure and listener/timer cleanup, plus local direct/core/Node-bridge comparisons, confirms
+prompt local abort and body errors after headers on timeout. A status cannot be replaced after
+headers are committed. These results do not identify which Vercel/Cloudflare hop translated the
+Phase 7D failure into normal EOF, and do not establish production-path cancellation. Increasing
+timeouts or forwarding an unverified length would not be a justified correction.
+
+The isolated account suite invokes real controllers/validation, registration, password matching,
+email-token issue/consumption, session regeneration, CSRF renewal, discovery, file authorization,
+logout and replay rejection. It does not inject a principal. A synthetic encrypted-outbox email
+adapter sends no email. PostgreSQL/transactions and Redis/Lua remain synthetic because the local
+Docker engine was unavailable; actual database concurrency and Redis interoperability remain
+unverified. Trusted-samples does not disable these auth endpoints in the inspected release source.
+
+After separate hosted authorization, test complete/truncated/oversized HTTP 200 downloads and
+missing/invalid metadata through the actual Axios/UI flows, including manual retry, no file save
+on failure, and identity/gzip responses. Repeat cancellation first against a stable isolated
+upstream without Quick Tunnel, then add intermediary hops independently with correlated IDs,
+first-byte/abort/close times and a no-abort deadline control. Require a body failure or integrity
+rejection instead of successful partial download. Real PostgreSQL/Redis account acceptance and
+hosted account login/files/logout verification are still release gaps. No Phase 7E hosting or
+production configuration change is authorized by this document.
 
 ## Subsequent deployment sequence
 

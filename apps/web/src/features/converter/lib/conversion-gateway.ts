@@ -59,7 +59,7 @@ export type SubmissionOutcome =
 export class ConversionRequestError extends Error {
   constructor(
     public readonly kind:
-      'network' | 'not-found' | 'expired' | 'forbidden' | 'guest-session-invalid',
+      'network' | 'not-found' | 'expired' | 'forbidden' | 'guest-session-invalid' | 'integrity',
   ) {
     super('Conversion request could not be completed.');
     this.name = 'ConversionRequestError';

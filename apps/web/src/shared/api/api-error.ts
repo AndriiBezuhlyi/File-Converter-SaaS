@@ -1,5 +1,11 @@
 export type ApiErrorKind =
-  'configuration' | 'cancelled' | 'timeout' | 'network' | 'http' | 'invalid-response';
+  | 'configuration'
+  | 'cancelled'
+  | 'timeout'
+  | 'network'
+  | 'http'
+  | 'invalid-response'
+  | 'download-integrity';
 
 // Never retain Axios config, bodies, headers, URLs or the original exception in query caches.
 export class ApiRequestError extends Error {

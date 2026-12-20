@@ -233,12 +233,27 @@ export function createConversionGateway(
     },
     async download(id) {
       try {
+        // Refresh authorized resource metadata; retries only repeat GETs, never conversion submission.
+        const job = await client.http.json({
+          path: `conversions/${id}`,
+          decode: (value) => statusSchema.parse(value),
+        });
+        if (job.status !== 'completed' || !job.result)
+          throw new ConversionRequestError('not-found');
+        if (job.resultAvailability !== 'available' || job.result.availability !== 'available')
+          throw new ConversionRequestError('expired');
         return await client.http.download({
           path: `conversions/${id}/download`,
+          expectedSizeBytes: job.result.sizeBytes,
           fallbackName: 'conversion',
           contentTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'application/pdf'],
         });
       } catch (error) {
+        if (
+          error instanceof ApiRequestError &&
+          (error.kind === 'download-integrity' || error.kind === 'invalid-response')
+        )
+          throw new ConversionRequestError('integrity');
         return requestError(error);
       }
     },
