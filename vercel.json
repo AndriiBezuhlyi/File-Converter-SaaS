@@ -7,7 +7,7 @@
   "functions": { "api/proxy.ts": { "maxDuration": 60, "supportsCancellation": true } },
   "rewrites": [
     {
-      "source": "/api/:path*",
+      "source": "/api(/.*)?",
       "destination": "/api/proxy"
     },
     { "source": "/:path*", "destination": "/index.html" }

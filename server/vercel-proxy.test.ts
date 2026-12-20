@@ -312,7 +312,7 @@ void test('Vercel routes API before SPA fallback and enables Node cancellation',
   assert.ok(config && typeof config === 'object' && 'rewrites' in config && 'functions' in config);
   const routes = config.rewrites as { source: string; destination: string }[];
   assert.deepEqual(routes, [
-    { source: '/api/:path*', destination: '/api/proxy' },
+    { source: '/api(/.*)?', destination: '/api/proxy' },
     { source: '/:path*', destination: '/index.html' },
   ]);
   assert.deepEqual(config.functions, {

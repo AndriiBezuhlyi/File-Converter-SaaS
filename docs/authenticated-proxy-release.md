@@ -75,6 +75,55 @@ The two Northflank Free service slots are already occupied by API and worker. Do
 
 In an isolated preview verify original API paths/query preservation, SPA deep-link refresh, API errors never falling through to HTML, actual Vercel client-IP metadata, separate Set-Cookie values, no caching, a streamed download, cancellation and header spoofing resistance. Use only synthetic accounts/files. Never point a testing preview at the public production API to exercise mutations.
 
+## Query-preserving routing and cancellation acceptance
+
+The API rewrite uses the optional unnamed capture `/api(/.*)?` with the fixed destination `/api/proxy`.
+It also captures bare `/api`, preserving JSON proxy rejection instead of sending it to the SPA.
+The former named capture `/api/:path*` compiled to `/api/proxy?path=$1`: Vercel's
+[routing compiler](https://github.com/vercel/vercel/blob/main/packages/routing-utils/src/superstatic.ts)
+adds unused named rewrite captures to the destination query. Phase 7B actually observed
+`/api/v1/fixture/metadata?probe=hosted7b&path=v1%2Ffixture%2Fmetadata`.
+The real FilesService strict query schema rejects `path` before database access.
+The installed Vercel CLI 58.7.1 compiler emits `/api/proxy` without additional query parameters
+for the unnamed capture. See [rewrite regex syntax](https://vercel.com/docs/routing/rewrites).
+
+The proxy deliberately retains its original path validation and byte-preserving query forwarding.
+It does not interpret, reconstruct paths from, or remove query routing metadata. A request already
+containing the Phase 7B `path` value must still fail strict application validation. Even an exact
+route mirror could be client input; matching it does not prove platform provenance. Repeated,
+empty, encoded and unknown values retain their existing backend semantics.
+
+Alternatives considered:
+
+- Removing one exact `path` mirror in the proxy would hide an otherwise invalid client request;
+  duplicate/conflicting values and collisions cannot be safely attributed from the URL alone.
+- Low-level `routes` with a regex and fixed `dest` also avoid interpolation. Both current
+  [configuration documentation](https://vercel.com/docs/project-configuration/vercel-json#routes-vs-higher-level-properties)
+  and the installed compiler support combining them with `headers`/`rewrites`. The local alternative
+  compiles successfully, but changes the routing phase/order and adds another configuration mechanism.
+  Keeping the existing high-level rewrite is the smaller correction.
+- Consuming a named capture in the destination pathname would suppress query injection but would
+  require a different Function routing/layout. Dynamic Function routes also introduce route
+  parameters. Neither is needed for this correction.
+
+Local compilation and loopback tests are not proof of the hosted CDN/Function runtime. After
+separate Preview authorization, confirm the Function still sees the original `/api/v1/...` path,
+no numeric or named capture query appears, and legitimate queries reach upstream unchanged.
+Test no-filter and filtered files requests, Unicode/encoding/repeats/empty values, explicit
+`path` rejection, direct Function rejection and SPA deep-link refresh. Account authentication
+on hosted Preview remains unverified; a synthetic principal in the local service test is not
+an authenticated account acceptance test.
+
+For cancellation, correlate a unique safe `probe` marker with first browser bytes, browser abort
+time, and the fixture's per-stream outcome/byte/timing record. Require upstream `peer_disconnect`
+promptly after abort and well before the unchanged 55-second proxy timeout and 65-second fixture
+deadline. Test a no-abort timeout control separately. A disconnect alone cannot distinguish a
+browser abort from proxy timeout or Cloudflare connection termination. Fixture `completed` means
+the response was flushed to its local transport, not that the browser received it; compare the
+browser byte count. Larger initial chunks and bounded pulses reduce buffering uncertainty but
+do not establish cancellation success. Production cancellation remains unverified until the
+separately approved hosted test supplies this evidence.
+
 ## Subsequent deployment sequence
 
 1. Review the exact files and checks; separately authorize commits/pushes and any resulting automatic preview builds. Record both immutable release commit IDs and retain prior API image, Vercel deployment ID and configuration securely.
