@@ -1,6 +1,7 @@
 import axios, { type AxiosAdapter, type AxiosResponse } from 'axios';
 import { ApiRequestError } from './api-error';
 import { downloadName } from './download-name';
+import { isDownloadSize } from '../lib/download-integrity';
 
 export interface CsrfToken {
   headerName: string;
@@ -30,6 +31,9 @@ type JsonRequest<T> = RequestOptions & {
 
 interface DownloadRequest extends Omit<RequestOptions, 'statuses' | 'params'> {
   fallbackName: string;
+  // Resource gateways require this from validated metadata, never Content-Length.
+  // Optional only for generic transports without a resource metadata contract.
+  expectedSizeBytes?: number;
   contentTypes: readonly (
     'image/png' | 'image/jpeg' | 'image/webp' | 'image/avif' | 'application/pdf'
   )[];
@@ -149,6 +153,9 @@ export function createHttpClient(
     },
     async download(request: DownloadRequest) {
       try {
+        const expected = request.expectedSizeBytes;
+        if ('expectedSizeBytes' in request && !isDownloadSize(expected))
+          throw new ApiRequestError('download-integrity');
         const response = await transport.request<unknown, AxiosResponse<unknown>, never>({
           url: path(request.path),
           method: 'GET',
@@ -165,6 +172,8 @@ export function createHttpClient(
           !request.contentTypes.some((allowed) => allowed === mime)
         )
           throw new ApiRequestError('invalid-response', response.status);
+        if (expected !== undefined && response.data.size !== expected)
+          throw new ApiRequestError('download-integrity', response.status);
         return {
           blob: response.data,
           name: downloadName(response.headers['content-disposition'], request.fallbackName),

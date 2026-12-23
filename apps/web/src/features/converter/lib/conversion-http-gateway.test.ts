@@ -49,7 +49,7 @@ describe('real conversion HTTP gateway', () => {
             owner: 'guest',
             name: 'owned.png',
             format: 'png',
-            sizeBytes: 42,
+            sizeBytes: new Blob(['real-response-fixture']).size,
             retention: 'temporary',
             expiresAt: '2026-11-05T13:00:10Z',
             availability: 'available',
@@ -107,7 +107,28 @@ describe('real conversion HTTP gateway', () => {
   it('keeps ambiguous acceptance separate and maps expired downloads', async () => {
     const adapter: AxiosAdapter = (config) =>
       Promise.resolve({
-        data: config.url === 'auth/csrf' ? { csrfToken: 'synthetic' } : {},
+        data:
+          config.url === 'auth/csrf'
+            ? { csrfToken: 'synthetic' }
+            : config.url === `conversions/${id}`
+              ? {
+                  ...base,
+                  status: 'completed',
+                  completedAt: '2026-11-05T12:00:10Z',
+                  error: null,
+                  resultAvailability: 'available',
+                  result: {
+                    id,
+                    owner: 'guest',
+                    name: 'owned.png',
+                    format: 'png',
+                    sizeBytes: 42,
+                    retention: 'temporary',
+                    expiresAt: '2026-11-05T13:00:10Z',
+                    availability: 'available',
+                  },
+                }
+              : {},
         status: config.url?.endsWith('/download') ? 410 : 200,
         statusText: '',
         headers: {},

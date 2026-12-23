@@ -19,11 +19,13 @@ const pageSchema: z.ZodType<components['schemas']['SavedFilesPage']> = z.object(
   nextCursor: z.string().nullable(),
 });
 
-async function request<T>(work: () => Promise<T>): Promise<T> {
+async function request<T>(work: () => Promise<T>, download = false): Promise<T> {
   try {
     return await work();
   } catch (error) {
     if (error instanceof ApiRequestError) {
+      if (error.kind === 'download-integrity' || (download && error.kind === 'invalid-response'))
+        throw new DataAccessError('download-integrity');
       if (error.status === 401 || error.status === 403) throw new DataAccessError('unauthorized');
       if (error.status === 404) throw new DataAccessError('not-found');
       if (error.status === 410) throw new DataAccessError('expired');
@@ -54,13 +56,18 @@ export function createFilesGateway(client: SessionClient, identity: string): Fil
         return { files: page.items, nextCursor: page.nextCursor };
       }),
     download: (id) =>
-      request(() =>
-        client.http.download({
+      request(async () => {
+        const file = await client.http.json({
+          path: `files/${id}`,
+          decode: (value) => fileSchema.parse(value),
+        });
+        return client.http.download({
           path: `files/${id}/download`,
+          expectedSizeBytes: file.sizeBytes,
           fallbackName: 'conversion',
           contentTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'application/pdf'],
-        }),
-      ),
+        });
+      }, true),
     remove: (id) =>
       request(() => client.mutate(`files/${id}`, 'DELETE', undefined, () => undefined, [204])),
     rename: (id, name) =>
